@@ -1,0 +1,2 @@
+{"rule":"MORFOLOGIK_RULE_EN_US","sentence":"^\\Q(Angelopolous et al), henceforth denoted AEA, propose a novel method that would leverage the substantial data in the entire Landsat database in conjunction with the smaller labeled dataset to provide accurate inference.\\E$"}
+{"rule":"UPPERCASE_SENTENCE_START","sentence":"^\\Qwhere the last line follows by \\E(?:Dummy|Ina|Jimmy-)[0-9]+\\Q.\\E$"}
