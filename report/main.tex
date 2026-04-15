@@ -41,472 +41,486 @@
 \newpage
 
 \section{Introduction}
-In the current age of technology, we have easy access to various diverse data sources ranging from satellite imaging to administrative records. 
-Simultaneously, there has been rapid development in machine learning algorithms like gradient boosting and neural networks, that can efficiently generate predictions about various phenomenons. 
-Researchers are trying to use these \textit{auxiliary} data sources in statistical models, something previously unattainable due to data limitations.
-However, there are still many cases where obtaining data about phenomena of interest is difficult, including but limited to:
-\begin{enumerate}
-  \item Privacy concerns, e.g. income reporting
-  \item Resource limitations, e.g. landscape properties in hard-to-reach areas
-  \item Technological limitations, e.g. properties of astronomical objects
-\end{enumerate}
-As a concrete example, consider estimation of deforestation rates in the Amazon, which has broad impacts on carbon emissions and water supply.
-Field analysis has been done on small $900m^2$ sections of land, but this is incredibly expensive and time-consuming, so there are only 1596 measurements (Bullock, Woodcock).
-There is also almost 15 million square kilometers of Landsat satellite imaging available, but this is considered \textit{unlabeled} data as we do not have verifiable deforestation information.
-Machine learning predictions using the known labeled data will provide subpar estimates of deforestation rates due to small sample size (relative to the size of the Amazon) and model-induced error.
-(Angelopolous et al.), henceforth denoted AEA, propose a novel method that would leverage the substantial data in the entire Landsat database in conjunction with the smaller labeled dataset to provide accurate inference.
-In this paper, we will introduce this method, called \textit{Prediction-Powered Inference}, provide simulation results, extend the method to cases of distributional shift, and highlight further progress.
+  In the current age of technology, we have easy access to various diverse data sources ranging from satellite imaging to administrative records. 
+  Simultaneously, there has been rapid development in machine learning algorithms like gradient boosting and neural networks that efficiently generate predictions about various phenomena. 
+  We aim to leverage these \textit{auxiliary} sources as covariates in prediction models, which are used to produce estimates of statistical quantities such as mean and quantile.
+  Theoretically, we achieve higher statistical power through larger sample size.
+  However, while we have access to many predictors, ML models cannot be trained without information on the response variable,
+  and there are many cases where obtaining data on phenomena of interest is difficult, including but not limited to:
+  \begin{enumerate}
+    \item Privacy concerns, e.g. income reporting
+    \item Resource limitations, e.g. landscape properties in hard-to-reach areas
+    \item Technological limitations, e.g. properties of astronomical objects
+  \end{enumerate}
+  \cite{Angelopoulos2023}, henceforth denoted AEA, propose a novel method that leverages substantial unlabelled data in conjunction with a smaller labelled dataset to provide more powerful inference.
+  As a concrete example, consider estimation of deforestation rates in the Amazon, which has broad impacts on carbon emissions and water supply.
+  Field analysis has been conducted on small $900m^2$ sections of land, but this is incredibly expensive and time-consuming, so only 1596 measurements were obtained \citep{Bullock2020}.
+  Additionally, around 15 million square kilometres of Landsat satellite imaging is available, which is considered \textit{unlabelled} data as we do not have verifiable deforestation rates.
+  Machine learning predictions using the 1596 \textit{labelled} observations will provide subpar inference on deforestation rates due to small sample size relative to the area of the Amazon, and model-induced error, but incorporating the Landsat data can increase the information and hence power of our inference.
+  In this paper, we introduce their method \textit{Prediction-Powered Inference}, provide simulation results, extend the method to cases of distributional shift, and highlight further progress.
 
 \section{Prediction-Powered Inference}
-  In this section, we will introduce the fundamental framework for prediction powered inference (PPI), and the theorems that prove its validity.
+  In this section, we will introduce the fundamental framework for prediction powered inference (PPI), and theorems that prove its validity.
   We start with some notation. 
   Let $\mathcal{X}$ and $\mathcal{Y}$ be the respective feature and response spaces.
-  Let $(X_1, Y_1),\dots,(X_n, Y_n) \in \mathcal{X} \times \mathcal{Y}$ be a labeled dataset of feature response pairs, which we treat as \textit{gold standard}. 
-  Let $X_1^\prime, \dots, X_N^\prime \in \mathcal{X}$ be an unlabeled auxiliary dataset of features.
-  In general, we expect $n \ll N$ (we will show in APPENDIX that PPI is actually less powerful than standard techniques when $N$ is relatively small).
-  For both sets of data, we generate corresponding sets of machine learning predictions $\hat{Y}_1,\dots,\hat{Y}_n$ and $\hat{Y}_1^\prime,\dots,\hat{Y}_N^\prime$.
-  These models are trained on the labeled dataset and then applied to the unlabeled dataset.
-  The exact algorithm used does not significantly impact the quality of inference, though there are natural differences in the prediction output (WELL MAYBE).
-
+  Let $(X_1, Y_1),\dots,(X_n, Y_n) \in \mathcal{X} \times \mathcal{Y}$ be a labelled dataset of feature-response pairs, which we consider the \textit{gold standard}. 
+  Then, let $X_1^\prime, \dots, X_N^\prime \in \mathcal{X}$ be an unlabelled auxiliary dataset of features.
+  A fundamental assumption in PPI is that the unlabelled and labelled data come from the same distribution, otherwise the unlabelled data will provide no useful information.
+  In general, we expect $n \ll N$, otherwise standard inference will provide comparable results.
+  For both sets of data, we generate corresponding sets of machine learning predictions $\hat{Y}_1,\dots,\hat{Y}_n$ and $\hat{Y}_1^\prime,\dots,\hat{Y}_N^\prime$ by training on the labelled data.
 
   \subsection{PPI Method} \label{sec: ppi method}
-  We now introduce the general PPI algorithm for a given estimator $\theta \in \mathbb{R}^p$. 
-  \begin{enumerate}
-    \item Choose a loss function $L: \mathcal{X} \times \mathcal{Y} \to \mathbb{R}$. AEA assumes this to be convex. We will assume that $L$ admits a gradient to ease notation, but PPI can still be used with sub-gradients for non-differentiable loss functions.
-    \item Set the quantity of interest, $\theta^\star$ as the MLE \begin{equation}
-       \theta^\star = \argmin_{\theta \in \mathbb{R}^p} \mathbb{E}(L_\theta(X_i, Y_i)). 
+    We now introduce the general PPI algorithm for a given estimator $\theta \in \mathbb{R}^p$. 
+    As in classical inference, we seek to find the estimator that minimizes some loss function $L_\theta: \mathcal{X} \times \mathcal{Y} \to \mathbb{R}$, 
+    \begin{equation}
+        \theta^\star = \argmin_{\theta \in \mathbb{R}^p} \mathbb{E}(L_\theta(X_i, Y_i)). 
     \end{equation}
-    This can be computed in closed form, but is often estimated using methods like gradient descent and EM algorithm on the labelled data. In this sense, PPI is considered inference on large unlabelled datasets, rectified by small labelled datasets. 
-    \item Find the point estimate \begin{equation}
-      \hat{\theta}^{PP} = \argmin_{\theta \in \mathbb{R}^p} \left[ \frac{1}{N} \sum_{i = 1}^N  L_\theta(X_i^\prime, \hat{Y}_i^\prime) + \frac{1}{n} \sum_{i = 1}^n ( L_\theta(X_i, Y_i) - L_\theta(X_i, \hat{Y}_i)) \right]
-    \end{equation}
-    Note that a point estimate is not directly required to compute a confidence interval in PPI, but nonetheless is useful for inference.
-    \item Define the \textit{measure of fit}, $m_\theta \in \mathbb{R}^p$, as \begin{equation}
-      m_\theta = \frac{1}{N} \sum_{i = 1}^N \nabla L_\theta(X_i^\prime, \hat{Y}_i^\prime).
-    \end{equation}
-    When $m_\theta$ is small, the expected loss function of the unlabelled data with imputed predictions is near its minimum (guaranteed for convex functions), which occurs at $\theta^\star$.
-    Thus, $m_\theta$ being small implies a good fit.
-    \item Define the \textit{rectifier}, $\Delta_\theta \in \mathbb{R}^p$, as \begin{equation}
-      \Delta_\theta = \frac{1}{n} \sum_{i = 1}^n (\nabla L_\theta(X_i, Y_i) - \nabla L_\theta(X_i, \hat{Y}_i)).
-    \end{equation}
-    When $\Delta_\theta$ is small, the expected change in loss is similar for labelled and unlabelled data with predictions (guaranteed ), meaning the respective fits are similar.
-    \item Compute the $1 - \alpha$ confidence interval as \begin{equation} \label{eq: ci}
-      \mathcal{C}_\alpha^{PP} = \{ \theta: |m_\theta + \Delta_\theta| \leq w_\theta(\alpha)\}.
-    \end{equation}
-  \end{enumerate}
-  The critical value $w_\theta(\alpha) \in \mathbb{R}^p$ is computed for significance level $\alpha$ as
-  \begin{center}
-    $\sigma_{m_\theta}^2 = \frac{1}{n}\sum_{i = 1}^n (\nabla L_\theta(X_i^\prime, Y_i^\prime) - m_\theta)^2 \qquad \sigma_{\Delta_\theta}^2 = \frac{1}{N}\sum_{i = 1}^N (\nabla L_\theta(X_i^, Y_i) - \nabla L_\theta(X_i^, Y_i^\prime) - \Delta_\theta)^2$ \\
-    $w_\theta(\alpha) = z_{1 - \frac{1}{2p}}\sqrt{\frac{\hat{\sigma}_{m_\theta}^2}{n} + \frac{\hat{\sigma}_{\Delta_\theta}^2}{N}}$
-  \end{center}
-  where $z_{1 - \frac{1}{2p}}$ is the $(1 - \frac{1}{2p})$ quantiles of the standard normal.
-  Here we are performing a Bonferroni correction of sorts to account for the multiple dimensions.
-  The assumption of convexity is not strictly necessary for PPI, however it drastically eases derivations. 
-  We do however require regularity conditions to ensure
-  \begin{equation} \label{assump: regularity}
-    \mathbb{E}(\nabla L_{\theta^\star}(X_i^, Y_i)) = 0.
-  \end{equation}
-  This requires finite variance, $\sigma_{m_{\theta^\star}}^2, \sigma_{\Delta_{\theta^\star}}^2 < \infty$. 
-  The loss $L$ satisfying dominated convergence is a sufficient but not necessary condition to ensure regularity.
+    AEA assumes $L_\theta$ is convex in $\theta$ around $\theta^\star$. 
+    We will also assume that $L_\theta$ admits a gradient to ease notation, but PPI can still be used with sub-gradients for non-differentiable loss functions. 
+    For significance level $\alpha$, PPI provides $(1 - \alpha)$ confidence intervals by:
 
+    \begin{enumerate}
+      \item Find the point estimate \begin{equation}
+        \hat{\theta}^{PP} = \argmin_{\theta \in \mathbb{R}^p} \left[ \frac{1}{N} \sum_{i = 1}^N  L_\theta(X_i^\prime, \hat{Y}_i^\prime) + \frac{1}{n} \sum_{i = 1}^n ( L_\theta(X_i, Y_i) - L_\theta(X_i, \hat{Y}_i)) \right]
+      \end{equation}
+      Note that a point estimate is not directly required to compute our confidence interval in PPI, but nonetheless is useful for inference.
+      This can be computed in closed form, but is often estimated using methods like gradient descent and EM algorithm.
+      \item Compute the \textit{measure of fit}, $m_\theta \in \mathbb{R}^p$, as \begin{equation}
+        m_\theta = \frac{1}{N} \sum_{i = 1}^N \nabla L_\theta(X_i^\prime, \hat{Y}_i^\prime).
+      \end{equation}
+      When $m_\theta$ is small, the expected loss of the unlabelled data with imputed predictions is near its minimum, which occurs at $\theta^\star$, implying a good fit.
+      \item Compute the \textit{rectifier}, $\Delta_\theta \in \mathbb{R}^p$, as \begin{equation}
+        \Delta_\theta = \frac{1}{n} \sum_{i = 1}^n (\nabla L_\theta(X_i, Y_i) - \nabla L_\theta(X_i, \hat{Y}_i)).
+      \end{equation}
+      When $\Delta_\theta$ is small, the expected change in loss is similar for the true and predicted responses on labelled data, meaning the respective fits are similar. In essence this corrects (rectifies) for bias in the model.
+      \item Compute the $(1 - \alpha)$ confidence interval as \begin{equation} \label{eq: ci}
+        \mathcal{C}_\alpha^{PP} = \{ \theta: |m_\theta + \Delta_\theta| \leq w_\theta(\alpha)\}.
+      \end{equation}
+    \end{enumerate}
+    The inequality in \cref{eq: ci} is taken component wise. 
+    The critical value $w_\theta(\alpha) \in \mathbb{R}^p$ is computed for significance level $\alpha$ as
+    \begin{align}
+      \hat{\sigma}_{m_\theta}^2 &= \frac{1}{N}\sum_{i = 1}^N (\nabla L_\theta(X_i^\prime, \hat{Y}_i^\prime) - m_\theta)^2 \qquad \hat{\sigma}_{\Delta_\theta}^2 = \frac{1}{n}\sum_{i = 1}^n (\nabla L_\theta(X_i, Y_i) - \nabla L_\theta(X_i, \hat{Y}_i) - \Delta_\theta)^2 \\
+      w_\theta(\alpha) &= z_{1 - \frac{\alpha}{2p}}\sqrt{\frac{\hat{\sigma}_{m_\theta}^2}{N} + \frac{\hat{\sigma}_{\Delta_\theta}^2}{n}}, \label{eq: sig level}
+    \end{align}
+    where $z_{1 - \frac{\alpha}{2p}}$ is the $(1 - \frac{\alpha}{2p})$ quantile of the standard normal.
+    Here we are performing a Bonferroni correction of sorts to account for the degree of the estimator.
+    For theoretical guarantees to hold, we require regularity conditions to ensure
+    \begin{equation} \label{assump: regularity}
+      \mathbb{E}(\nabla L_{\theta^\star}(X_i, Y_i)) = 0.
+    \end{equation}
+    This requires finite variance, $\sigma_{m_{\theta^\star}}^2, \sigma_{\Delta_{\theta^\star}}^2 < \infty$. 
+    The loss $L_{\theta^\star}$ satisfying dominated convergence is a sufficient but not necessary condition to ensure regularity.
 
-  A major strength of PPI is its flexibility to different ML algorithms and estimators.
-  Any ML algorithm that provides good predictions, meaning it has high correlation with the true values on labeled set, is usable in PPI, though how good we require predictions to be depends on the specific estimator and problem (we will illustrate an example in the mean estimation section).
-  For differentiable estimators, e.g. mean with quadratic loss, $L_\theta(X, Y) = (\theta - Y)^2$ or linear regression estimators with quadratic loss, $L_\theta(X, Y) =(X^T\theta - Y)^2$, PPI will admit a confidence interval centred on $\hat{\theta^{PP}}$.
-  This allows for simplified computation, as desired quantities can be computed in closed form.
-  Non-differentiable estimators, e.g. quantile with $L_\theta(X, Y) = \max(\theta - Y_i, 0)$, will not have this nice symmetry due to jumps in the $\nabla L_\theta$.
-  Moreover, standard quantile estimation methods usually use non-parametric estimations of uncertainty, which are typically less powerful, and so PPI can help increase certainty through narrower intervals. 
-  Computationally, the non-differentiability requires us to grid search through possible $\theta$ parameters satisfying the inclusion inequality in \cref{eq: ci}, which is computationally inefficient.
-
+    A major strength of PPI is its flexibility to different ML algorithms and estimators.
+    Any ML algorithm that provides good predictions, meaning it has high correlation with the true values on labelled dataset, is usable in PPI.
+    For differentiable estimators, e.g. mean or linear regression estimator with quadratic loss, PPI will admit a confidence interval centred on $\hat{\theta}^{PP}$.
+    This allows for simplified computation, as desired quantities can be computed in closed form.
+    Non-differentiable estimators, e.g. quantile with $L_\theta(X, Y) = \max(\theta - Y_i, 0)$, will not have this nice symmetry due to jumps in $\nabla L_\theta$.
+    Standard quantile estimation methods usually use non-parametric estimations of uncertainty \citep{Takeuchi2006}, which are typically less efficient, and so PPI helps reduce uncertainty. 
+    Computationally, non-differentiability requires us to grid search through possible $\theta$ parameters satisfying the inclusion inequality in \cref{eq: ci}, which is computationally inefficient.
 
   \subsection{Theoretical Validity} 
-  The main result in AEA is that the confidence intervals formed in \cref{eq: ci} are valid $(1 - \alpha)$ confidence intervals.
-  \begin{theorem}
-    Let $(X_1, Y_1),\dots,(X_n, Y_n) \in \mathcal{X} \times \mathcal{Y}$ be a labeled dataset of i.i.d. feature response pairs, and $X_1^\prime, \dots, X_N^\prime \in \mathcal{X}$ be an auxiliary set of features. 
-    We have predictions $\hat{Y}_1,\dots,\hat{Y}_n, \hat{Y}_1^\prime,\dots,\hat{Y}_N^\prime$ on both sets of data. 
-    Suppose we have a convex estimator $\theta$, and corresponding loss function $L: \mathcal{X} \times \mathcal{Y} \to \mathbb{R}$ that satisfies the regularity condition in \cref{assump: regularity}.
-    Assume that $\frac{n}{N} \to q \in (0, 1)$ and fix $\alpha \in (0, 1)$. 
-    Then, the confidence interval defined in \cref{eq: ci} is valid, that is
-    \begin{equation}
-      \liminf_{n, N \to \infty} \mathbb{P}(\theta^\star \in \mathcal{C}_\alpha^{PP}) \geq 1 - \alpha.
-    \end{equation}
-  \end{theorem}
-  \begin{proof}
-    First, let $\theta^\star = \argmin_{\theta \in \mathbb{R}^p} \mathbb{E}(L_\theta(X_i, Y_i))$ be MLE of our estimator.
-    From our definition in \cref{eq: ci}, we have
-    \begin{align} \label{thm1: 3}
-      \mathbb{P}(\theta^\star \in \mathcal{C}_\alpha^{PP}) \geq 1 - \alpha &\iff \mathbb{P}(|m_{\theta^\star} - \Delta_{\theta^\star}| \leq w_{\theta^\star}(\alpha)) \geq 1 - \alpha \\
-      &\iff \mathbb{P}(|m_{\theta^\star} - \Delta_{\theta^\star}| > w_{\theta^\star}(\alpha)) \leq  \alpha \\
-      &\iff \mathbb{P}(\exists j \in [p] \; : \; |m_{\theta^\star, j} - \Delta_{\theta^\star, j}| > w_{\theta^\star, j}(\alpha)) \leq  \alpha
-    \end{align}
-    where $m_{\theta^\star}, \Delta_{\theta^\star},  w_{\theta^\star}$ are their respective $j$th components.
-    Since we are assuming finite variance of $m_{\theta^\star}, \Delta_{\theta^\star}$ in \cref{assump: regularity}, we can apply the central limit theorem to get
-    \begin{equation}
-      \sqrt{n}(\Delta_{\theta^\star, j} - \mathbb{E}(\Delta_{\theta^\star, j})) \overset{d}{\to} N(0, \sigma_{\Delta_{\theta^\star, j}}^2), \qquad \sqrt{N}(m_{\theta^\star, j} - \mathbb{E}(m_{\theta^\star, j})) \overset{d}{\to} N(0, \sigma_{m_{\theta^\star, j}}^2), \qquad \forall j \in [p].
-    \end{equation}
-    By Slutsky Theorem, it follows $\forall j \in [p]$ that
-    \begin{align} \label{thm1: 1}
-      \sqrt{N}(m_{\theta^\star, j} + \Delta_{\theta^\star, j} - \mathbb{E}(m_{\theta^\star, j} + \Delta_{\theta^\star, j})) &= \sqrt{N}(m_{\theta^\star, j} - \mathbb{E}(m_{\theta^\star, j})) + \sqrt{\frac{N}{n}} \sqrt{n}(\Delta_{\theta^\star, j} - \mathbb{E}(\Delta_{\theta^\star, j})) \\
-      &\overset{d}{\to} N(0, \sigma_{m_{\theta^\star, j}}^2) + \frac{N}{n} N(0, \sigma_{\Delta_{\theta^\star, j}}^2) \\
-      &= N \left(0, \sigma_{m_{\theta^\star, j}}^2 + \frac{N}{n} \sigma_{\Delta_{\theta^\star, j}}^2 \right)
-    \end{align}
-    Now since the labeled and unlabeled datasets are assumed to have the same underlying distribution, and the predictions on both datasets are from the same ML algorithm, we have $L_{\theta^\star}(X_i, \hat{Y}_i), L_{\theta^\star}(X_i^\prime, \hat{Y}_i^\prime) \sim F_{L_{\theta^\star}}$, that is they share the same underlying distribution as well.
-    We can then simplify the expectation
-    \begin{equation} \label{thm1: 2}
-      \mathbb{E}(m_{\theta^\star, j} + \Delta_{\theta^\star, j}) = \mathbb{E}
-      (\nabla L_{\theta^\star}(X_i^\prime, \hat{Y}_i^\prime) + \nabla L_{\theta^\star}(X_i, Y_i) - \nabla L_{\theta^\star}(X_i, \hat{Y}_i)) = \mathbb{E}(\nabla L_{\theta^\star}(X_i, Y_i)) = 0.
-    \end{equation}
-    where the last line follows by \cref{assump: regularity}. Now letting $\hat{\sigma}_{m_{\theta^\star, j}}^2, \hat{\sigma}_{\Delta_{\theta^\star, j}}^2$ be the sample variances from our data, which we know to be consistent, we apply \cref{thm1: 1} and \cref{thm1: 2} to get our standard $(1 - \alpha)$ confidence intervals
-    \begin{align}
-      &\limsup_{n, N \to \infty}\mathbb{P}\left( \exists j \in [p] \; : \; |m_{\theta^\star, j} + \Delta_{\theta^\star, j}| > w_{\theta^\star, j}(\alpha)) \right) \\
-      =&\limsup_{n, N \to \infty}\mathbb{P}\left( \exists j \in [p] \; : \; |m_{\theta^\star, j} + \Delta_{\theta^\star, j}| > z_{1 - \frac{\alpha}{2p}} \sqrt{\frac{\hat{\sigma}_{m_{\theta^\star, j}}^2}{N} + \frac{\hat{\sigma}_{\Delta_{\theta^\star, j}}^2}{n}} \right) \\
-      = &\limsup_{n, N \to \infty}\mathbb{P}\left( \bigcup_{j = 1}^p  \left\{ |m_{\theta^\star, j} + \Delta_{\theta^\star, j} - 0| > z_{1 - \frac{\alpha}{2p}} \sqrt{\frac{\hat{\sigma}_{m_{\theta^\star, j}}^2}{N} + \frac{\hat{\sigma}_{\Delta_{\theta^\star, j}}^2}{n} }   \right\} \right) \\ 
-      \leq &\sum_{i = 1}^p \limsup_{n, N \to \infty}\mathbb{P}\left( |m_{\theta^\star, j} + \Delta_{\theta^\star, j} - \mathbb{E}(m_{\theta^\star, j} + \Delta_{\theta^\star, j})| > z_{1 - \frac{\alpha}{2p}} \sqrt{\frac{\hat{\sigma}_{m_{\theta^\star, j}}^2}{N} + \frac{\hat{\sigma}_{\Delta_{\theta^\star, j}}^2}{n}}   \right) \\ 
-      \leq &\sum_{i = 1}^p  \frac{\alpha}{p} \\
-      = &\alpha
-    \end{align}
-    Based on \cref{thm1: 3}, this exactly shows that $\liminf_{n, N \to \infty} \mathbb{P}(\theta^\star \in \mathcal{C}_\alpha^{PP}) \geq 1 - \alpha$ as desired.
-  \end{proof}
-
-  In the general use case for PPI, where $n \ll N$, $\hat{\theta}^{PP}$ will have lower variance than the standard estimator on labelled data $\hat{\theta}$. 
-  However, how much more powerful is dependent on the specific estimator (there is no general formula for $\Var(\hat{\theta}^{PP})$)and ratio $q = \frac{n}{N}$. 
-  AEA do show that in general when $n > N$, PPI is actually less powerful and so standard inference methods should be used (APPENDIX).
-  What the optimal $q$ should be dependent on estimator is an area of further research.
-
+    The main result in AEA shows that the confidence intervals in \cref{eq: ci} are valid.
+    \begin{theorem}
+      Consider our PPI setting from above.
+      Suppose our estimator $\theta$ and convex loss function $L_\theta$ satisfy the regularity condition in \cref{assump: regularity}.
+      Assume that $\lim_{n,N \to \infty}\frac{n}{N} = q \in (0, 1)$ and fix $\alpha \in (0, 1)$. 
+      Then, the confidence interval defined in \cref{eq: ci} is valid, that is
+      \begin{equation}
+        \liminf_{n, N \to \infty} \mathbb{P}(\theta^\star \in \mathcal{C}_\alpha^{PP}) \geq 1 - \alpha.
+      \end{equation}
+    \end{theorem}
+    \begin{proof}
+      Let $\theta^\star$ be the loss minimizing estimator.
+      From our definition in \cref{eq: ci}, we have
+      \begin{equation} \label{thm1: 3}
+        \mathbb{P}(\theta^\star \in \mathcal{C}_\alpha^{PP}) \geq 1 - \alpha \iff \mathbb{P}(\exists j \in [p] \; : \; |m_{\theta^\star, j} + \Delta_{\theta^\star, j}| > w_{\theta^\star, j}(\alpha)) \leq  \alpha
+      \end{equation}
+      where $m_{\theta^\star, j}, \Delta_{\theta^\star, j},  w_{\theta^\star, j}$ are their respective $j$th components.
+      Assuming \cref{assump: regularity} and finite variance, we can apply the central limit theorem to get
+      \begin{equation}
+        \sqrt{n}(\Delta_{\theta^\star, j} - \mathbb{E}(\Delta_{\theta^\star, j})) \overset{d}{\to} N(0, \sigma_{\Delta_{\theta^\star, j}}^2), \qquad \sqrt{N}(m_{\theta^\star, j} - \mathbb{E}(m_{\theta^\star, j})) \overset{d}{\to} N(0, \sigma_{m_{\theta^\star, j}}^2), \qquad \forall j \in [p].
+      \end{equation}
+      By Slutsky Theorem, it follows that $\forall j \in [p]$ that
+      \begin{align} 
+        \sqrt{N}(m_{\theta^\star, j} + \Delta_{\theta^\star, j} - \mathbb{E}(m_{\theta^\star, j} + \Delta_{\theta^\star, j})) &= \sqrt{N}(m_{\theta^\star, j} - \mathbb{E}(m_{\theta^\star, j})) + \sqrt{\frac{N}{n}} \sqrt{n}(\Delta_{\theta^\star, j} - \mathbb{E}(\Delta_{\theta^\star, j})) \\
+        &\overset{d}{\to} N \left(0, \sigma_{m_{\theta^\star, j}}^2 + \frac{N}{n} \sigma_{\Delta_{\theta^\star, j}}^2 \right) \label{thm1: 1}
+      \end{align}
+      Now since the labelled and unlabelled datasets are assumed to have the same underlying distribution, the predictions will be independent of the specific covariate, and we can equate $E(\nabla L_{\theta^\star}(X, \hat{Y}))$ on both datasets.
+      Applying \cref{assump: regularity}, we can then simplify the expectation
+      \begin{equation} \label{thm1: 2}
+        \mathbb{E}(m_{\theta^\star, j} + \Delta_{\theta^\star, j}) = \mathbb{E}(\nabla L_{\theta^\star}(X_i, Y_i)) + \mathbb{E}(\nabla L_{\theta^\star}(X_i^\prime, \hat{Y}_i^\prime)) - \mathbb{E}(\nabla L_{\theta^\star}(X_i, \hat{Y}_i)) = 0.
+      \end{equation}
+      The first term follows by \cref{assump: regularity}. Now taking $\hat{\sigma}_{m_{\theta^\star, j}}^2, \hat{\sigma}_{\Delta_{\theta^\star, j}}^2$ from \cref{eq: sig level}, which we know to be consistent estimators of asymptotic variance, we apply \cref{thm1: 1} and \cref{thm1: 2} to get our standard $(1 - \alpha)$ confidence intervals
+      \begin{align}
+        &\limsup_{n, N \to \infty}\mathbb{P}\left( \exists j \in [p] \; : \; |m_{\theta^\star, j} + \Delta_{\theta^\star, j}| > w_{\theta^\star, j}(\alpha) \right) \\
+        = &\limsup_{n, N \to \infty}\mathbb{P}\left( \bigcup_{j = 1}^p  \left\{ |m_{\theta^\star, j} + \Delta_{\theta^\star, j} - 0| > z_{1 - \frac{\alpha}{2p}} \sqrt{\frac{\hat{\sigma}_{m_{\theta^\star, j}}^2}{N} + \frac{\hat{\sigma}_{\Delta_{\theta^\star, j}}^2}{n} }   \right\} \right) \\ 
+        \leq &\sum_{j = 1}^p \limsup_{n, N \to \infty}\mathbb{P}\left( |m_{\theta^\star, j} + \Delta_{\theta^\star, j} - \mathbb{E}(m_{\theta^\star, j} + \Delta_{\theta^\star, j})| > z_{1 - \frac{\alpha}{2p}} \sqrt{\frac{\hat{\sigma}_{m_{\theta^\star, j}}^2}{N} + \frac{\hat{\sigma}_{\Delta_{\theta^\star, j}}^2}{n}}   \right) \\ 
+        \leq &\sum_{j = 1}^p  \frac{\alpha}{p} \\
+        = &\alpha
+      \end{align}
+      From \cref{thm1: 3}, this exactly shows that $\liminf_{n, N \to \infty} \mathbb{P}(\theta^\star \in \mathcal{C}_\alpha^{PP}) \geq 1 - \alpha$ as desired.
+    \end{proof}
+    In the general use case for PPI, where $n \ll N$, $\hat{\theta}^{PP}$ typically has lower variance than the standard estimator on labelled data $\hat{\theta}$. 
+    However, how much more powerful is dependent on the specific estimator and ratio $q = \frac{n}{N}$ as there is no general formula for $\Var(\hat{\theta}^{PP})$.
+    AEA shows that in general when $n > N$, PPI actually has higher variance and so standard inference methods should be used.
 
   \subsection{Mean Estimation}  \label{sec: mean est}
-  To illustrate PPI, we will formally find the $1 - \alpha$ confidence interval for mean estimation for $\theta \in \mathbb{R}$.
-  Recall, in standard inference, our estimator of the mean (on labelled data) would be $\hat{\theta} = \frac{1}{n}\sum_{i = 1}^n \hat{Y}_i$. 
-  In PPI, we use the unlabelled data as our estimator and rectify based on the labelled data, which gives the estimator
-  \begin{equation}
-    \hat{\theta}^{PP}_{mean} = \frac{1}{N} \sum_{i = 1}^N \hat{Y}_i^\prime - \frac{1}{n} \sum_{i = 1}^n (\hat{Y}_i - Y_i).
-  \end{equation}
-  We use quadratic loss (NOTE IN APPENDIX), which gives the measure of fit and rectifier (note in 1-dimension, we use standard derivative notation)
-  \begin{align}
-    L_\theta(X, Y) = \frac{1}{2}(\theta - Y)^2 &\implies \der{L_\theta(X, Y)}{\theta} = (\theta - Y) \\
-    &\implies m_{\theta, mean} = \frac{1}{N}\sum_{i = 1}^N (\theta - \hat{Y}_i^\prime) =  \theta - \frac{1}{N}\sum_{i = 1}^N \hat{Y}_i^\prime , \\
-    &\qquad \Delta_{\theta, mean} = \frac{1}{n}\sum_{i = 1}^n ((\theta - Y_i) - (\theta - \hat{Y}_i)) = \frac{1}{n}\sum_{i = 1}^n (\hat{Y}_i - Y_i).
-  \end{align}
-  We define $\sigma_{\Delta_{\theta, mean}}^2, \sigma_{m_{\theta, mean}}^2, w_{\theta, mean}(\alpha)$ as above. 
-  Notice from our derivations that $m_{\theta, mean} + \Delta_{\theta, mean} = \theta - \hat{\theta}^{PP}_{mean}$.
-  It follows that the PPI $1 - \alpha$ confidence interval from \cref{eq: ci} is exactly 
-
-  \begin{equation}
-    C_{\alpha, mean}^{PP} = \{ \theta: |m_{\theta, mean} + \Delta_{\theta, mean}| \leq w_{\theta, mean}(\alpha)\} = (\hat{\theta}^{PP}_{mean} - w_\theta(\alpha), \hat{\theta}^{PP}_{mean} + w_\theta(\alpha)).
-  \end{equation}
-  For mean estimation, we can explicitly compute the condition for when PPI is more powerful than standard inference.
-  The variance decomposes as
-
-  \begin{equation}
-    \Var (\hat{\theta}^{PP}) = \Var \left( \frac{1}{N} \sum_{i = 1}^N \hat{Y}_i^\prime - \frac{1}{n} \sum_{i = 1}^n (\hat{Y}_i - Y_i) \right) = \frac{1}{N} \Var (\hat{Y}_i) + \frac{1}{n} \Var(\hat{Y}_i - Y_i).
-  \end{equation}
-  Comparing to the variance of $\hat{\theta}$, we get the condition 
-
-  \begin{align} \label{eq: mean var comp}
-    \Var (\hat{\theta}^{PP}) < \Var (\hat{\theta}) &\iff \frac{1}{N} \Var (\hat{Y}_i) + \frac{1}{n} \Var(\hat{Y}_i - Y_i) < \frac{1}{n} \Var(Y_i) \\
-    &\iff \frac{1}{N} \Var (\hat{Y}_i) + \frac{1}{n} ( \Var(\hat{Y}_i) + \Var(Y_i) - 2 \Cov(Y_i, \hat{Y}_i) ) < \frac{1}{n} \Var(Y_i) \\
-    &\iff \left(\frac{1}{n} + \frac{1}{N}\right)\Var(\hat{Y}_i) < \frac{2}{n} \Cov(Y_i, \hat{Y}_i) =  \frac{2}{n} \Corr(Y_i, \hat{Y}_i) \sqrt{\Var(\hat{Y}_i) \Var(Y_i)} \\
-    &\iff \frac{1}{N} < \frac{2}{n}\Corr(Y_i, \hat{Y}_i) \sqrt{\frac{\Var(Y_i)}{\Var(\hat{Y}_i)}} - \frac{1}{n}  \\
-    &\iff \frac{n}{N} < 2\Corr(Y_i, \hat{Y}_i) \sqrt{\frac{\Var(Y_i)}{\Var(\hat{Y}_i)}} - 1.
-  \end{align}
-  For a good ML model, the correlation will be close to 1, and model variance will be close to true variance, meaning the RHS will be around 1, and any ratio $q = \frac{n}{N}$ will admit a more powerful PPI estimator.
-  This relaxes the need to have huge amounts of unlabelled data compared to labelled data.
-  Of course, the whole premise of PPI is to better conduct inference when we have little labelled data, but if $n$ is too small, the ML algorithm will not have enough training data to be effective.
-  \cref{eq: mean var comp} provides some intuition on when PPI struggles.
-  When the correlation is close to 0 (i.e. the model is very poor) or the model variance is too high relative to true variance, the RHS will be less than 0, meaning there is no feasible $n, N > 0$ to satisfy the inequality, and PPI is never more powerful.
-  Moreover, when $\Corr(Y_i, \hat{Y}_i) \sqrt{\frac{\Var(Y_i)}{\Var(\hat{Y}_i)}} \in \left[ \frac{1}{2}, 1\right]$, whether PPI is more powerful depends on the ratio $q$. 
-  It is plausible to simply treat a section of the labelled data as unlabelled in order to decrease $q$.
-  This example shows that we cannot simply use PPI for any problem.
-  Rather, we must ensure that there is a ML model that can supply accurate (enough) predictions, which is not a given.
-
-  \paragraph{Bias and Variance Tradeoff}
-
-\newpage
+    To illustrate PPI, we will derive the $(1 - \alpha)$ confidence interval forthe mean.
+    Recall, in standard inference, our estimator of the mean (on labelled data) would be $\hat{\theta} = \frac{1}{n}\sum_{i = 1}^n Y_i$. 
+    We choose quadratic loss (in 1-dimension we use derivative notation).
+    \begin{equation}
+      L_\theta(X, Y) = \frac{1}{2}(\theta - Y)^2, \qquad \der{L_\theta(X, Y)}{\theta} = (\theta - Y).
+    \end{equation}
+    This gives the estimates,
+    \begin{align}
+      m_{\theta, mean} &= \frac{1}{N}\sum_{i = 1}^N (\theta - \hat{Y}_i^\prime) =  \theta - \frac{1}{N}\sum_{i = 1}^N \hat{Y}_i^\prime  \\
+      \Delta_{\theta, mean} &= \frac{1}{n}\sum_{i = 1}^n ((\theta - Y_i) - (\theta - \hat{Y}_i)) = \frac{1}{n}\sum_{i = 1}^n (\hat{Y}_i - Y_i) \\
+      \hat{\theta}^{PP}_{mean} &= \frac{1}{N} \sum_{i = 1}^N \hat{Y}_i^\prime - \frac{1}{n} \sum_{i = 1}^n (\hat{Y}_i - Y_i).
+    \end{align}
+    We define $\hat{\sigma}_{\Delta_{\theta, mean}}^2, \hat{\sigma}_{m_{\theta, mean}}^2, w_{\theta, mean}(\alpha)$ as in \cref{eq: sig level}. 
+    Notice from our derivations that \mbox{$m_{\theta, mean} + \Delta_{\theta, mean} = \theta - \hat{\theta}^{PP}_{mean}$}.
+    It follows that the PPI $(1 - \alpha)$ confidence interval from \cref{eq: ci} is exactly 
+    \begin{equation}
+      \mathcal{C}_{\alpha, mean}^{PP} = \{ \theta: |m_{\theta, mean} + \Delta_{\theta, mean}| \leq w_{\theta, mean}(\alpha)\} = (\hat{\theta}^{PP}_{mean} - w_{\theta, mean}(\alpha), \hat{\theta}^{PP}_{mean} + w_{\theta, mean}(\alpha)).
+    \end{equation}
+    For mean estimation, we can explicitly compute the condition for when PPI is more powerful than standard inference.
+    Using independence of observations, the variance decomposes as
+    \begin{equation}
+      \Var (\hat{\theta}^{PP}) = \Var \left( \frac{1}{N} \sum_{i = 1}^N \hat{Y}_i^\prime - \frac{1}{n} \sum_{i = 1}^n (\hat{Y}_i - Y_i) \right) = \frac{1}{N} \Var (\hat{Y}_i) + \frac{1}{n} \Var(\hat{Y}_i - Y_i).
+    \end{equation}
+    Comparing to the variance of $\hat{\theta}$, we get the condition 
+    \begin{align} \label{eq: mean var comp}
+      \Var (\hat{\theta}^{PP}) < \Var (\hat{\theta}) &\iff \frac{1}{N} \Var (\hat{Y}_i) + \frac{1}{n} \Var(\hat{Y}_i - Y_i) < \frac{1}{n} \Var(Y_i) \\
+      &\iff \frac{1}{N} \Var (\hat{Y}_i) + \frac{1}{n} ( \Var(\hat{Y}_i) + \Var(Y_i) - 2 \Cov(Y_i, \hat{Y}_i) ) < \frac{1}{n} \Var(Y_i) \\
+      &\iff \left(\frac{1}{n} + \frac{1}{N}\right)\Var(\hat{Y}_i) < \frac{2}{n} \Corr(Y_i, \hat{Y}_i) \sqrt{\Var(\hat{Y}_i) \Var(Y_i)} \\
+      &\iff \frac{n}{N} < 2\Corr(Y_i, \hat{Y}_i) \sqrt{\frac{\Var(Y_i)}{\Var(\hat{Y}_i)}} - 1.
+    \end{align}
+    For a good ML model, the correlation will be close to 1, and model variance will be close to true variance, meaning the RHS will be around 1, and most ratios $q = \frac{n}{N}$ will admit a more powerful PPI estimator.
+    This relaxes the need to have huge amounts of unlabelled data compared to labelled data.
+    Of course, the whole premise of PPI is to better conduct inference when we have little labelled data, but if $n$ is too small, the ML algorithm will not have enough training data to be effective.
+    \cref{eq: mean var comp} provides some intuition on when PPI struggles.
+    When the correlation is close to 0, i.e. the model is very poor, or the model variance is too high relative to true variance, the RHS will be less than 0, meaning there is no feasible $n, N > 0$ to satisfy the inequality, and PPI is never more powerful.
+    This provides some intuition into preferring lower variance (hence higher bias) models for more powerful inference, and so minimizing the bias-variance tradeoff (mean squared error, cross entropy loss, etc.) may actually be suboptimal with respect to estimator variance.
+    In cases where RHS is small but positive, it is plausible to simply treat a section of the labelled data as unlabelled in order to decrease $q$ and satisfy \cref{eq: mean var comp}.
+    This example shows that we cannot simply use PPI for any problem.
+    Rather, we must ensure that there is an ML model that can supply accurate enough predictions, which is not a given.
 
 \section{Distributional Shifts}
-As we have seen, when the prediction model is poor, the PPI confidence interval will be less powerful than standard methods.
-However, as we have illustrated with the mean estimation example in \cref{sec: mean est}, this is an issue than can be spotted by analyzing model fit.
-We will show in (PPI++ SECTION) how to explicitly deal with this issue.
-A larger issue that can `trick' us into thinking we have a good confidence interval is the case where there is a distributional shift between our labelled and unlabelled datasets.
-This can take the form of \textit{covariate shifts}, where our covariate distribution changes, and a \textit{label shift}, where our response distribution changes.
-Though the rectifier will be small with a good prediction model, the measure of fit will likely be very large (around the true value) because the prediction model has not seen data from the unlabelled distribution, leading to biased intervals (towards the estimate on the labelled data).
-This means we can still see narrow intervals, but their coverage will be very poor.
-As a contrived example, consider the case we are surveying the income quantile of residents in Vancouver (unlabelled data), but only have a labelled dataset from an upper-class neighbourhood.
-In this case, the true labels in both sets will be vastly unbalanced, leading to problematic predictions, as our model simply does not see characteristics of residents in lower-class neighbourhoods.
-In this section, we will cover AEA's proposed solutions for covariate and label shifts, and the corresponding theory and extensions.
+  As we have seen, when the prediction model is poor, the PPI confidence interval may be less powerful than standard inference.
+  However, as we have illustrated with mean estimation in \cref{sec: mean est}, this is an issue that can be detected by analyzing model fit on labelled data.
+  We will show in \cref{sec: ppiplus} how to explicitly deal with this issue.
+  A larger issue that can mislead us into thinking we have a good confidence interval is the case where there is a distributional shift between our labelled and unlabelled datasets.
+  This can take the form of \textit{covariate shifts}, where our covariate distribution changes, and \textit{label shifts}, where our response distribution changes.
+  In these settings, we can still see narrow intervals, but their coverage will be poor as they bias towards the labelled data.
+  As a contrived example, consider the case we are estimating the income quantile of residents in Vancouver (unlabelled data), but only have a labelled dataset from an upper-class neighbourhood.
+  In this case, the true labels in both sets will be vastly unbalanced, leading to problematic predictions, as our model does not see characteristics of residents in lower-class neighbourhoods.
+  In this section, we will cover AEA's proposed solutions for covariate and label shifts, the corresponding theory, and severe limitations to its applicability.
 
   \subsection{Covariate Shift}
-  Suppose our labelled data $(X_1, Y_1),\dots,(X_n, Y_n)$ comes from a joint distribution $\mathbb{P}_{X,Y}$, and our unlabelled data $(X_1^\prime, Y_1^\prime),\dots,(X_n^\prime, Y_n^\prime)$ comes from a joint distribution $\mathbb{P}_{X^\prime,Y^\prime}$.
-  Under covariate shift, we the marginals $\mathbb{P}_X$ and $\mathbb{P}_{X^\prime}$ are different.
-  We do assume that given some covariates $X$, the corresponding $Y$ values will follow the same distribution, that is $\mathbb{P}_{Y | X} = \mathbb{P}_{Y^\prime| X^\prime}$.
-  This intuitively makes sense because each $X_i, X_j^\prime$ are still drawn from the same population, and so in practice they should map to the same response.
+    Suppose our labelled data $(X_1, Y_1),\dots,(X_n, Y_n)$ comes from a joint distribution $\mathbb{P}_{X,Y}$, and our unlabelled data $(X_1^\prime, Y_1^\prime),\dots,(X_n^\prime, Y_n^\prime)$ comes from $\mathbb{P}_{X^\prime,Y^\prime}$ (note that $Y_i^\prime$'s are not observed).
+    Under covariate shift, the marginals $\mathbb{P}_X$ and $\mathbb{P}_{X^\prime}$ are different.
+    We do assume that given some covariates $X$, the corresponding $Y$ values will follow the same distribution, that is $\mathbb{P}_{Y | X} = \mathbb{P}_{Y^\prime| X^\prime}$.
 
-  In order to formalize PPI under covariate shift, we first discuss \textit{Radon-Nikodym Derivatives}.
-  We say that $\mathbb{P}_{X^\prime}$ is dominated by $\mathbb{P}_X$, equivalently, $\mathbb{P}_{X^\prime}$ is \textit{absolutely continuous} with respect to $\mathbb{P}_X$, or $\mathbb{P}_{X^\prime} \ll \mathbb{P}_X$ if 
-  \begin{equation} \label{def: abs cont}
-    \forall A \in \text{Borel}(\mathbb{R}^d), \; \mathbb{P}_X(A) = 0 \implies \mathbb{P}_{X^\prime}(A) = 0.
-  \end{equation}
-  This definition implies that the support of $\mathbb{P}_{X^\prime}$ is contained within the support of $\mathbb{P}_X$.
-  Given this condition (and noting that probability measures are $\sigma$-finite), there exists a measurable function $w: \mathbb{R}^d \to [0, \infty)$ such that
-  \begin{equation}
-    \forall A \in \text{Borel}(\mathbb{R}^p), \; \mathbb{P}_{X^\prime}(A) = \int_A w \; d\mathbb{P}_X.
-  \end{equation}
-  We call this function $w(x) = \frac{\d \mathbb{P}_{X^\prime}(x)}{\d \mathbb{P}_X(x)}$ the Radon-Nikodym derivative of $\mathbb{P}_{X^\prime}$ with respect to $\mathbb{P}_X$. 
-  Recall that PPI conducts inference on the unlabelled set $\mathbb{P}_{X^\prime}$, and so to incorporate our rectifier, which is in terms of the labelled data, we have to reweight the loss, using $L^w_\theta(X_i, Y_i) = w(X_i)L_\theta(X_i, Y_i)$, which reframes the MLE as
-  \begin{equation} \label{eq: cov shift argmin}
-    \theta^\star = \argmin_{\theta \in \mathbb{R}^p} \mathbb{E}_{\mathbb{P}_{X^\prime, Y^\prime}}(L_\theta(X_i, Y_i)) = \argmin_{\theta \in \mathbb{R}^p} \mathbb{E}_{\mathbb{P}_{X, Y}}(L_\theta^w(X_i, Y_i)).
-  \end{equation}
-  This equality is immediate as
-  \begin{align}
-    \mathbb{E}_{\mathbb{P}_{X, Y}}(L_\theta^w(X_i, Y_i)) &= \int_{\mathbb{R}^p} \frac{\d \mathbb{P}_{X^\prime, Y^\prime}}{\d \mathbb{P}_{X, Y}} L \; \d \mathbb{P}_{X, Y} = \int_{\mathbb{R}^p} L \; \d \mathbb{\mathbb{P}_{X^\prime, Y^\prime}} = \mathbb{E}_{\mathbb{P}_{X^\prime, Y^\prime}}(L_\theta(X_i, Y_i))
-  \end{align}
-  for any $\theta \in \mathbb{R}^p$. 
-  In this way, taking an expectation of reweighted loss in terms of $\mathbb{P}_{X, Y}$ is equivalent to taking an expectation of loss over $\mathbb{P}_{X^\prime, Y^\prime}$.
-  AEA proposes a modified method for PPI that using reweighting.
-  The measure of fit on the labelled data stays the same, but the rectifier, computed on the unlabelled gets reweighted from $\mathbb{P}_{X, Y}$ to $\mathbb{P}_{X^\prime, Y^\prime}$,
-
-  \begin{equation}
-    \bar{m}_\theta = \mathbb{E}_{\mathbb{P}_{X^\prime, Y^\prime}}(\nabla L_\theta^w (X_i, \hat{Y}_i)), \qquad \bar{\Delta}_\theta^w = \mathbb{E}_{\mathbb{P}_{X, Y}}(\nabla L_\theta^w(X_i, Y_i) - \nabla L_\theta^w(X_i, \hat{Y}_i))
-  \end{equation}
-  where $\nabla L^w_\theta(X_i, Y_i) = w(X_i) \nabla L_\theta(X_i, Y_i)$. 
-  We can then define a $(1 - \alpha)$ confidence set of $\theta^\star$ under covariate shift with the following corollary.
-  \begin{corollary}
-    Let the labelled data follow $\mathbb{P}_{X, Y}$ and the unlabelled data follow $\mathbb{P}_{X^\prime, Y^\prime}$ as described in this section.
-    Assume that $\mathbb{P}_{Y | X} = \mathbb{P}_{Y^\prime | X^\prime}$ and that the regularity conditions in \cref{assump: regularity} are satisfied for loss function $L$.
-    Fix $\alpha \in (0, 1)$ and then $\delta \in (0, \alpha)$.
-    Suppose for a convex estimator $\theta \in \mathbb{R}^p$, we can construct the sets $\mathcal{R}_\theta, \mathcal{T}_\theta$ satisfying
-    \begin{equation}
-      \mathbb{P}(\bar{\Delta}_\theta^w \in \mathcal{R}_\theta(\delta)) \geq 1 - \delta, \qquad \mathbb{P}(\bar{m}_\theta \in \mathcal{T}_\theta(\alpha - \delta)) \geq 1 - (\alpha - \delta).
+    In order to formalize PPI under covariate shift, we first discuss \textit{Radon-Nikodym Derivatives}.
+    We say that $\mathbb{P}_{X^\prime}$ is dominated by $\mathbb{P}_X$, equivalently, $\mathbb{P}_{X^\prime}$ is \textit{absolutely continuous} with respect to $\mathbb{P}_X$, or $\mathbb{P}_{X^\prime} \ll \mathbb{P}_X$ if 
+    \begin{equation} \label{def: abs cont}
+      \forall \text{ measurable sets } A \subseteq \mathcal{X}, \; \mathbb{P}_X(A) = 0 \implies \mathbb{P}_{X^\prime}(A) = 0.
     \end{equation}
-    Then we get the $(1 - \alpha)$ confidence interval $\mathcal{C}_\alpha^{PP} = \{ \theta \; : \; 0 \in \mathcal{R}_\theta(\delta) + \mathcal{T}_\theta(\alpha - \delta)\}$ is valid, that is
+    This definition implies that the support of $\mathbb{P}_{X^\prime}$ is contained within the support of $\mathbb{P}_X$.
+    Given this condition (and noting that probability measures are $\sigma$-finite), there exists a measurable function $w: \mathcal{X} \to [0, \infty)$ such that
     \begin{equation}
-      \mathbb{P}(\theta^* \in \mathcal{C}_\alpha^{PP}) \geq 1 - \alpha.
+      \forall \text{ measurable sets } A \subseteq \mathcal{X}, \; \mathbb{P}_{X^\prime}(A) = \int_A w \; d\mathbb{P}_X.
     \end{equation}
-  \end{corollary}
-  \begin{proof}
-    It suffices to show that $\mathbb{P}(0 \in \mathcal{R}_{\theta^\star}(\delta) + \mathcal{T}_{\theta^\star}(\alpha - \delta)) \geq 1 - \alpha$.
-    Taking a union bound,
+    We call this function $w = \frac{\d \mathbb{P}_{X^\prime}}{\d \mathbb{P}_X}$ the Radon-Nikodym derivative of $\mathbb{P}_{X^\prime}$ with respect to $\mathbb{P}_X$. 
+    Recall that PPI conducts inference on the unlabelled set $\mathbb{P}_{X^\prime, Y^\prime}$, and so to incorporate our rectifier, which is estimated from labelled data, we have to reweight the loss, using $L^w_\theta(X_i, Y_i) = w(X_i)L_\theta(X_i, Y_i)$.
+    This reframes the minimization problem as
+    \begin{equation} \label{eq: cov shift argmin}
+      \theta^\star = \argmin_{\theta \in \mathbb{R}^p} \mathbb{E}_{\mathbb{P}_{X^\prime, Y^\prime}}(L_\theta(X_i^\prime, Y_i^\prime)) = \argmin_{\theta \in \mathbb{R}^p} \mathbb{E}_{\mathbb{P}_{X, Y}}(L_\theta^w(X_i, Y_i)).
+    \end{equation}
+    This equality is immediate as
     \begin{align}
-      \mathbb{P}(\bar{\Delta}_{\theta^\star}^w + \bar{m}_{\theta^\star} \in\mathcal{R}_{\theta^\star}(\delta) + \mathcal{T}_{\theta^\star}(\alpha - \delta) )
-      &\geq \mathbb{P}(\bar{\Delta}_{\theta^\star}^w \in \mathcal{R}_{\theta^\star}(\delta) \cap \bar{m}_{\theta^\star} \in \mathcal{T}_{\theta^\star}(\alpha - \delta)) \\
-      &\geq  \mathbb{P}(\bar{\Delta}_{\theta^\star}^w \in \mathcal{R}_{\theta^\star}(\delta)) + \mathbb{P}(\bar{m}_{\theta^\star} \in \mathcal{T}_{\theta^\star}(\alpha - \delta)) - 1 \\
-      &\geq 1 - \delta + 1 - (\alpha - \delta) - 1 \\
-      &= 1 - \alpha.
+      \mathbb{E}_{\mathbb{P}_{X, Y}}(L_\theta^w(X_i, Y_i)) &= \int_{\mathcal{X} \times \mathcal{Y}} \frac{\d \mathbb{P}_{X^\prime}}{\d \mathbb{P}_{X}} L \; \d \mathbb{P}_{X} \d \mathbb{P}_{Y|X} = \int_{\mathcal{X} \times \mathcal{Y}} L \; \d \mathbb{\mathbb{P}_{X^\prime}} \d \mathbb{P}_{Y^\prime|X^\prime} = \mathbb{E}_{\mathbb{P}_{X^\prime, Y^\prime}}(L_\theta(X_i, Y_i))
     \end{align}
-    Furthermore,
+    for any $\theta \in \mathbb{R}^p$. 
+    In this way, taking an expectation of reweighted loss in terms of $\mathbb{P}_{X, Y}$ is equivalent to taking an expectation of loss over $\mathbb{P}_{X^\prime, Y^\prime}$.
+    AEA proposes a modified method for PPI that using reweighting.
+    We define the measure of fit and rectifier under covariate shift
+
+    \begin{equation}
+      \bar{m}_\theta = \mathbb{E}_{\mathbb{P}_{X^\prime, Y^\prime}}(\nabla L_\theta^w (X_i^\prime, \hat{Y}_i^\prime)), \qquad \bar{\Delta}_\theta^w = \mathbb{E}_{\mathbb{P}_{X, Y}}(\nabla L_\theta^w(X_i, Y_i) - \nabla L_\theta^w(X_i, \hat{Y}_i))
+    \end{equation}
+    where $\nabla L^w_\theta(X_i, Y_i) = w(X_i) \nabla L_\theta(X_i, Y_i)$. 
+    We can then define a $(1 - \alpha)$ confidence set of $\theta^\star$ under covariate shift with the following corollary.
+    \begin{corollary}
+      Let the labelled data follow $\mathbb{P}_{X, Y}$ and the unlabelled data follow $\mathbb{P}_{X^\prime, Y^\prime}$ as described in this section.
+      Assume that the regularity conditions in \cref{assump: regularity} are satisfied for convex loss function $L_\theta$.
+      Fix $\alpha \in (0, 1)$ and then $\delta \in (0, \alpha)$.
+      Suppose we can construct the sets $\mathcal{R}_\theta, \mathcal{T}_\theta$ satisfying
+      \begin{equation}
+        \mathbb{P}(\bar{\Delta}_\theta^w \in \mathcal{R}_\theta(\delta)) \geq 1 - \delta, \qquad \mathbb{P}(\bar{m}_\theta \in \mathcal{T}_\theta(\alpha - \delta)) \geq 1 - (\alpha - \delta).
+      \end{equation}
+      Then the $(1 - \alpha)$ confidence interval $\mathcal{C}_\alpha^{PP} = \{ \theta \; : \; 0 \in \mathcal{R}_\theta(\delta) + \mathcal{T}_\theta(\alpha - \delta)\}$ is valid. That is,
+      \begin{equation}
+        \mathbb{P}(\theta^* \in \mathcal{C}_\alpha^{PP}) \geq 1 - \alpha.
+      \end{equation}
+    \end{corollary}
+    \begin{proof}
+      It suffices to show that $\mathbb{P}(0 \in \mathcal{R}_{\theta^\star}(\delta) + \mathcal{T}_{\theta^\star}(\alpha - \delta)) \geq 1 - \alpha$.
+      By Bonferroni inequality,
+      \begin{align}
+        \mathbb{P}(\bar{\Delta}_{\theta^\star}^w + \bar{m}_{\theta^\star} \in\mathcal{R}_{\theta^\star}(\delta) + \mathcal{T}_{\theta^\star}(\alpha - \delta) )
+        &\geq \mathbb{P}(\bar{\Delta}_{\theta^\star}^w \in \mathcal{R}_{\theta^\star}(\delta) \cap \bar{m}_{\theta^\star} \in \mathcal{T}_{\theta^\star}(\alpha - \delta)) \\
+        &\geq  \mathbb{P}(\bar{\Delta}_{\theta^\star}^w \in \mathcal{R}_{\theta^\star}(\delta)) + \mathbb{P}(\bar{m}_{\theta^\star} \in \mathcal{T}_{\theta^\star}(\alpha - \delta)) - 1 \\
+        &\geq 1 - \alpha.
+      \end{align}
+      In the same way as the previous proof, $\bar{\Delta}_{\theta^\star}^w + \bar{m}_{\theta^\star} = 0$.
+      Putting these equations together yields the desired result.
+    \end{proof}
+    These sets $\mathcal{R}_{\theta^\star}, \mathcal{T}_{\theta^\star}$ are not necessarily unique, but the standard construction takes a CLT-based confidence interval around the mean of their respective quantities.
+    AEA use this construction to show the validity of PPI under finite regimes, and show that it is equivalent to our construction in \cref{eq: ci}.
+    We obtain estimates for the measure of fit (on unlabelled data) and rectifier (on labelled data)
     \begin{align}
-      \bar{\Delta}_{\theta^\star}^w + \bar{m}_{\theta^\star} &= \mathbb{E}_{\mathbb{P}_{X, Y}}(\nabla L_{\theta^\star}^w(X_i, Y_i) - \nabla L_{\theta^\star}^w(X_i, \hat{Y}_i)) + \mathbb{E}_{\mathbb{P}_{X^\prime, Y^\prime}}(\nabla L_{\theta^\star}(X_i, \hat{Y}_i)) \\
-      &= \mathbb{E}_{\mathbb{P}_{X^\prime, Y^\prime}}(\nabla L_{\theta^\star}(X_i, Y_i)) + (\mathbb{E}_{\mathbb{P}_{X^\prime, Y^\prime}}(\nabla L_{\theta^\star}(X_i, \hat{Y}_i)) -\mathbb{E}_{\mathbb{P}_{X^\prime, Y^\prime}}(\nabla L_{\theta^\star}(X_i, \hat{Y}_i)) ) \\
-      &= 0.
+      \hat{\bar{m}}_\theta^w = \frac{1}{N}\sum_{i = 1}^N \nabla L_\theta (X_i^\prime, \hat{Y}_i^\prime), \qquad \hat{\bar{\Delta}}_\theta^w = \frac{1}{n}\sum_{i = 1}^n (\nabla L_\theta^w(X_i, Y_i) - \nabla L_\theta^w(X_i, \hat{Y}_i)).
     \end{align}
-    The first term is equal to 0 by our definition of $\theta^\star$ as the minimum and the regularity conditions on $L$. We equate expectation in terms of labelled and unlabelled distributions through \cref{eq: cov shift argmin}. Putting these equations together yields the desired result.
-  \end{proof}
-  These sets $\mathcal{R}, \mathcal{T}$ are not necessarily unique, but the standard construction takes a CLT-based confidence interval around the mean of their respective quantities.
-  This construction is used to show the validity of PPI under finite regimes in AEA, which we will not touch on.
-  This yields estimates for the measure of fit (on unlabelled data) and rectifier (on labelled data)
-  \begin{align}
-    \hat{\bar{m}}_\theta^w = \frac{1}{N}\sum_{i = 1}^N \nabla L_\theta (X_i^\prime, \hat{Y}_i^\prime), \qquad \hat{\bar{\Delta}}_\theta^w = \frac{1}{n}\sum_{i = 1}^n (\nabla L_\theta^w(X_i, Y_i) - \nabla L_\theta^w(X_i, \hat{Y}_i)).
-  \end{align}
-  From this, we can also set our PPI estimator as the centre of our confidence interval 
 
+    \paragraph{Weaknesses}
+    PPI with covariate shift is only theoretically valid under very idealized conditions.
+    We state then elaborate on three prevalent issues.
+    \begin{enumerate}
+      \item Satisfying absolute continuity, as in \cref{def: abs cont}.
+      \item Accurately computating/estimating of the weights $w(x)$. This problem is exacerbated in higher dimensions and with fewer data points.
+      \item Ensuring datasets are representative of the population.
+    \end{enumerate}
+    From \cref{def: abs cont}, AEA's method for covariate shift requires the support of $\mathbb{P}_{X^\prime}$ to be contained within the support of $\mathbb{P}_X$.
+    In practice, the labelled dataset will have points concentrated in a small subset of the true population covariates, due to ease of sampling, monetary factors, etc, which actually means that the support of $\mathbb{P}_X$ is contained within the support of $\mathbb{P}_{X^\prime}$.
+    In these scenarios, we can potentially perform a Lebesgue decomposition $\mathbb{P}_{X^\prime, Y^\prime} = \mathbb{P}_{X^\prime, Y^\prime}^{(1)} + \mathbb{P}_{X^\prime, Y^\prime}^{(2)}$ where $\mathbb{P}_{X^\prime, Y^\prime}^{(1)}$ shares the same support as $\mathbb{P}_X$ and hence $\mathbb{P}_{X^\prime, Y^\prime}^{(1)} \ll \mathbb{P}_X$, and $\mathbb{P}_{X^\prime, Y^\prime}^{(2)}$ is supported on $\mathbb{R}^d \backslash \supp{\mathbb{P}_X}$.
+    This would down weight the data in $\mathbb{P}_{X^\prime, Y^\prime}^{(1)}$ and up weight the data in $\mathbb{P}_{X^\prime, Y^\prime}^{(2)}$ based on total density.
+    We note that in this more realistic setting, our ML model will not see data from the entire covariate distribution, and it is unrealistic to actually expect good predictions on out-of-sample points, i.e. from $\mathbb{P}_{X^\prime, Y^\prime}^{(2)}$, which harms prediction quality.
 
-  \paragraph{Weaknesses}
-  PPI with covariate shift only works theoretically under very idealized conditions, though it still provides intuition in how to improve PPI when the covariate distributions differs from what we see in the population.
-  We state then elaborate on three prevalent issues.
-  \begin{enumerate}
-    \item Satisfying absolute continuity, as in \cref{def: abs cont}.
-    \item Accurate computation/estimation of the weights $w(x)$. This problem is exacerbated in higher dimensions and with fewer data points.
-    \item The respective datasets are not representative of the population.
-  \end{enumerate}
-  In many cases, $\mathbb{P}_{X^\prime}$ will accurately model the true distribution of $X$, otherwise we can simply discard the unlabelled dataset as it does not improve the power of our inference.
-  In practice, the labelled dataset will have points concentrated in a small subset of the true population covariates, due to ease of sampling, monetary factors, etc.
-  This means that the support of $\mathbb{P}_X$ is contained within the support of $\mathbb{P}_{X^\prime}$.
-  This is the exact converse of our assumption in \cref{def: abs cont} that $\mathbb{P}_{X^\prime} \ll \mathbb{P}_X$.
-  In these scenarios, we can perform a Lebesgue decomposition $\mathbb{P}_{X^\prime, Y^\prime} = \mathbb{P}_{X^\prime, Y^\prime}^{(1)} + \mathbb{P}_{X^\prime, Y^\prime}^{(2)}$ where $\mathbb{P}_{X^\prime, Y^\prime}^{(1)}$ shares the same support as $\mathbb{P}_X$ and hence $\mathbb{P}_{X^\prime, Y^\prime}^{(1)} \ll \mathbb{P}_X$, and $\mathbb{P}_{X^\prime, Y^\prime}^{(2)}$ is supported on $\mathbb{R}^d \backslash \supp{\mathbb{P}_X}$ (details in APPENDIX).
+    Another issue impacting the existence of $w(x)$ is that we may not know the distributions $\mathbb{P}_X$ and  $\mathbb{P}_{X^\prime}$. 
+    Returning to the income quantile example, we can get true population-level distributions using census data, and use them to define $w(x)$, using empirical distributions.
+    As the number of covariates $d$  increases, the number of distinct groups for $X_{i1},\dots,X_{id}$ will increase based on the categories in each group (binning continuous variables), meaning group counts will decrease.
+    This issue is exacerbated when we do not have population distributions, and instead have to estimate $\mathbb{P}_X, \mathbb{P}_{X^\prime}$ only from the sample. 
+    In cases when sample sizes $n, N$ are small, there will be 0's in a lot of groups, meaning the absolute continuity assumption is more likely to be violated.
+    In these cases, it is advised to use less covariates when making predictions, in order to validly leverage PPI, though prediction accuracy may worsen.
 
-  Another issue impacting the existence of the Radon-Nikodym derivative is that we may not know the true distributions $\mathbb{P}_X, \mathbb{P}_{X^\prime}$. 
-  If we return to the income quantile example, we can get the true population-level distributions using census data, and use them to define $w(x)$.
-  However, even then we will have to use empirical distributions derived from the population.
-  As the number of covariates $d$  increases, the number of distinct groups for $X_{i1},\dots,X_{id}$ will increase based on the categories in each group (binning continuous variables), meaning group counts will decrease, assuming finite population.
-  This issue is exacerbated when we do not have population distributions, and instead have to estimate $\mathbb{P}_X, \mathbb{P}_{X^\prime}$ only from the sample. 
-  In cases when sample sizes $n, N$ are small, there will be 0's in a lot of groups, meaning the absolute continuity assumption is more likely to be violated.
-  Even when it is satisfied, the weightings will be biased towards the sample and not accurate reflect the population, leading to biased inference.
-  In these cases, it is advised to use less covariates when making predictions, in order to validly leverage PPI, though prediction accuracy may worsen.
-
-  This ties into the issue of unrepresentative samples.
-  Under covariate shift, we are already assuming that the data comes from distinct subsets of the population.
-  The idealized setting where the theory holds requires the unlabelled covariates to be a subset of the labelled covariates, which often is not the case (in fact the converse is) as we discussed.
-  It is not a jump to say in many settings we do not actually have any samples from portions of the population, in which case PPI (and standard inference) falls apart.
-  A more common case is when the labelled and unlabelled covariates come from disjoint subsets of the population, in which case we cannot reweight at all.
-  Thus, using PPI with covariate shift requires a nice set of conditions to hold, including, but not limited to the three mentioned, limiting its usage.
+    This ties into the issue of unrepresentative samples.
+    Under covariate shift, we are already assuming that the data comes from distinct subsets of the population.
+    It is not a jump to say in many settings we do not actually have samples from portions of the population, in which case both PPI and standard inference fall apart.
+    Parametric assumptions could fill gaps, but will introduce additional model error.
+    Another issue is when the labelled and unlabelled covariates come from disjoint subsets of the population, in which case we cannot reweight at all.
+    Thus, using PPI with covariate shift requires a nice set of conditions to hold, limiting its usage.
+    There is still merit in using AEA's formulation as intuition to these realistic real-world settings, and it further shows we should be cautious when applying PPI.
 
 
   \subsection{Label Shift}
-  Under label shift we assume that the distributions in our response $Y$ differs between labelled and unlabelled datasets, that is $\mathbb{P}_Y$ and $\mathbb{P}_{Y^\prime}$.
-  We do not actually observe $Y^\prime$, but we can leverage the predictions we see from both datasets, which we describe in this section.
-  As in the previous case, we do assume that conditional on $Y$, the distribution of $X$ is the same, that is $\mathbb{P}_{X | Y} = \mathbb{P}_{X^\prime | Y^\prime}$, and that the covariate distribution is equivalent.
-  To start, we consider a classification setting where the response space $\mathcal{Y} = \{1, \dots, K\}$ is divided into $K$ possible classes.
-  Due to the discrete nature, we can express $\mathbb{P}_{Y^\prime}, \mathbb{P}_{\hat{Y}^\prime} \in \mathbb{R}^K$ as its probability mass vectors, which live on the simplex in $\mathbb{R}^K$.
-  That is, taking $\mathbb{P}(k)$ as the probability that class $k$ is observed, each $\mathbb{P}(k) \geq 0$ and $\sum_{k = 1}^K \mathbb{P}(k) = 1$.
-  The standard estimator in this setting is the class inclusion proportion $\theta_k^\star = \mathbb{E}_{\mathbb{P}_{Y^\prime}}(\nu_k(Y))$ where $\nu_k(y) = \1_{y = k}$ for some $k = 1,\dots,K$.
+    Under label shift we assume that the distributions in our response $Y$ differ between labelled and unlabelled datasets, that is $\mathbb{P}_Y \neq \mathbb{P}_{Y^\prime}$.
+    We do not actually observe $Y^\prime$, but we can leverage the predictions we obtain from both datasets, which we describe in this section.
+    As in the previous case, we assume that conditional on $Y$, the distribution of $X$ is the same, that is $\mathbb{P}_{X | Y} = \mathbb{P}_{X^\prime | Y^\prime}$, and that the covariate distributions are equivalent.
+    To start, we consider a classification setting where the response space $\mathcal{Y} = \{1, \dots, K\}$ is discrete.
+    We can express $\mathbb{P}_{Y^\prime}, \mathbb{P}_{\hat{Y}^\prime}$ as its probability mass vectors in $\mathbb{R}^K$, which live on the simplex.
+    That is, taking $\mathbb{P}(k)$ as the probability that class $k$ is observed, each $\mathbb{P}(k) \geq 0$ and $\sum_{k = 1}^K \mathbb{P}(k) = 1$.
+    The standard estimator in this setting is the class inclusion probability $\theta_k^\star = \mathbb{E}_{\mathbb{P}_{Y^\prime}}(\nu_k(Y))$ where $\nu_k(y) = \1_{y = k}$ for some $k = 1,\dots,K$.
 
-  To aid in our inference, we will define the confusion matrix, which maps our true values to predicted values
-  \begin{equation}
-    \mathcal{K}_{j,l} = \mathbb{P}_{Y^\prime}(\hat{Y} = j \; | \; Y = l) = \mathbb{P}_Y(\hat{Y} = j \; | \; Y = l) 
-  \end{equation}
-  The matrix is identical for the labelled and unlabelled datasets because (with an abuse of notation) $\mathbb{P}_{\hat{Y}|Y} = \mathbb{P}_{\hat{Y}|X}\mathbb{P}_{X|Y} =\mathbb{P}_{\hat{Y}^\prime|X^\prime}\mathbb{P}_{X^\prime|Y^\prime} = \mathbb{P}_{\hat{Y}^\prime|Y^\prime}$.
-  The conditional predictions are equally distributed because the same ML model is used for all predictions, and $X|Y$, $X^\prime|Y^\prime$ are equally distributed by label shift assumption.
-  We can estimate $\mathcal{K}$ from our predictions and labelled responses,
-  \begin{equation}
-    \hat{\mathcal{K}}_{j,l} = \frac{1}{n(l)} \sum_{i = 1}^n \1_{\hat{Y}_i = j, = Y_i = l}, \quad n(l) = \sum_{i = 1}^n \1_{Y_i = l}.
-  \end{equation}
-  It is safe to assume that $\sum_{i = 1}^n \1_{Y_i = l} > 0$, as if a class is not present in our labelled data, we will remove it from the sample space.
-  Moreover, we can assume that matrix $\mathcal{K}$ is invertible for simplicity (this generally is true if our ML model predicts each class with non-zero probability).
-  By construction, $\mathcal{K}$ is a linear map from true values to predictions, and so $\mathbb{P}_{\hat{Y}^\prime} = \mathcal{K}\mathbb{P}_{Y^\prime}$.
-  Recall we do not observe the true $Y^\prime$ labels, but the confusion matrix allows us to estimate it with labelled data, with $\widehat{\mathbb{P}}_{\hat{Y}^\prime} = \widehat{\mathcal{K}}\widehat{\mathbb{P}}_{Y^\prime}$.
-  This formulation gives rise to our label shift PPI estimator
-  \begin{equation}
-    \hat{\theta}^{PPI_{ls}}_{k} = \mathbb{E}_{\mathbb{P}_{\hat{Y}^\prime}}(\nu_k(Y)) = \nu_k^T \mathbb{P}_{\hat{Y}^\prime} = \nu_k^T \widehat{\mathcal{K}}^{-1} \widehat{\mathbb{P}}_{\hat{Y}^\prime}
-  \end{equation}
-  where $\nu_k = (\nu_k(1),\dots,\nu_k(K))$ is a standard basis vector.
-  In the case we have the true population distributions, as with census data, we can drop the hats since we are no longer estimating.
-  We can now define the PPI confidence interval under label shift.
+    To aid in our inference, we will define the confusion matrix, which maps our true values to predicted values
+    \begin{equation}
+      \mathcal{K}_{j,l} = \mathbb{P}_{Y^\prime}(\hat{Y} = j \; | \; Y = l) = \mathbb{P}_Y(\hat{Y} = j \; | \; Y = l) 
+    \end{equation}
+    The matrix is identical for the labelled and unlabelled datasets by assumption.
+    We can estimate $\mathcal{K}$ from our predictions and labelled responses,
+    \begin{equation}
+      \widehat{\mathcal{K}}_{j,l} = \frac{1}{n(l)} \sum_{i = 1}^n \1_{\hat{Y}_i = j, Y_i = l}, \quad \text{ where  } n(l) = \sum_{i = 1}^n \1_{Y_i = l}.
+    \end{equation}
+    It is safe to assume that $\sum_{i = 1}^n \1_{Y_i = l} > 0$, as if a class is not present in our labelled data, we will remove it from the sample space.
+    Moreover, we can assume that matrix $\mathcal{K}$ is invertible, which generally is true if our ML model predicts each class with non-zero probability.
+    By construction, $\mathcal{K}$ is a linear map from true values to predictions, and so $\mathbb{P}_{\hat{Y}^\prime} = \mathcal{K}\mathbb{P}_{Y^\prime}$.
+    We do not observe the true unlabelled response distribution, but we estimate it as $\widehat{\mathbb{P}}_{\hat{Y}^\prime} = \widehat{\mathcal{K}}\widehat{\mathbb{P}}_{Y^\prime}$, where $\widehat{\mathbb{P}}_{Y^\prime}$ is the empirical estimate of the predictions on unlabelled data.
+    This formulation gives rise to our label shift PPI estimator
+    \begin{equation}
+      \hat{\theta}^{PP}_{k} = \mathbb{E}_{\widehat{\mathbb{P}}_{Y^\prime}}(\nu_k(Y)) = \nu_k^T \widehat{\mathbb{P}}_{Y^\prime} = \nu_k^T \widehat{\mathcal{K}}^{-1} \widehat{\mathbb{P}}_{\hat{Y}^\prime}
+    \end{equation}
+    where $\nu_k = (\nu_k(1),\dots,\nu_k(K))$ is a standard basis vector.
+    In the case we have the true population distributions, as with census data, we can drop the hats.
+    We can now define the $(1 - \alpha)$ PPI confidence interval under label shift.
 
-  \begin{theorem}
-    Assume the label shift setting as described above. 
-    Fix $\alpha \in (0, 1)$ and $\delta \in (0, \alpha)$. Consider the $(1 - \alpha)$ confidence interval
-    \begin{equation}
-      \mathcal{C}_\alpha^{PP} = \left\{ \mathbb{E}_{\widehat{\mathbb{P}}_{Y^\prime}}(\nu(Y)) \pm \left(\max_{l,k \in \{1,\dots,K\}} \max_{p \in C_{l,k}} |\hat{\mathcal{K}}_{l,k} - p| + \sqrt{\frac{1}{2N} \log \frac{2}{\alpha - \delta}} \right) \right\}
-    \end{equation}
-    where
-    \begin{equation}
-      C_{l,k} = \left\{  p \; : \; \hat{\mathcal{K}}_{l,k} n(k) \in \left[ F^{-1}_{\Binom(n(k), p)}\left(\frac{\delta}{2K^2}\right), F^{-1}_{\Binom(n(k), p)}\left(1 - \frac{\delta}{2K^2}\right)  \right]  \right\}
-    \end{equation}
-    Then, this is a valid confidence interval, that is
-    \begin{equation}
-      \mathbb{P}(\theta^\star \in \mathcal{C}_\alpha^{PP}) \geq 1 - \alpha.
-    \end{equation}
-  \end{theorem}
+    \begin{theorem}
+      Consider the label shift setting as described above. 
+      Fix $\alpha \in (0, 1)$ and $\delta \in (0, \alpha)$. Take the $(1 - \alpha)$ confidence interval
+      \begin{equation}
+        \mathcal{C}_\alpha^{PP} = \left\{ \mathbb{E}_{\widehat{\mathbb{P}}_{Y^\prime}}(\nu_k(Y)) \pm \left(\max_{l,k \in \{1,\dots,K\}} \max_{p \in C_{l,k}} |\widehat{\mathcal{K}}_{l,k} - p| + \sqrt{\frac{1}{2N} \log \frac{2}{\alpha - \delta}} \right) \right\},
+      \end{equation}
+      where
+      \begin{equation}
+        C_{l,k} = \left\{  p \; : \; \widehat{\mathcal{K}}_{l,k} n(k) \in \left[ F^{-1}_{\Binom(n(k), p)}\left(\frac{\delta}{2K^2}\right), F^{-1}_{\Binom(n(k), p)}\left(1 - \frac{\delta}{2K^2}\right)  \right]  \right\}.
+      \end{equation}
+      Then, this is a valid confidence interval, that is
+      \begin{equation}
+        \mathbb{P}(\theta^\star \in \mathcal{C}_\alpha^{PP}) \geq 1 - \alpha.
+      \end{equation}
+    \end{theorem}
 
-  \begin{proof}
-    asdf
-  \end{proof}
-  Intuitively, the set $C_{l,k}$ contains the prediction probabilities $p$ where the total number of labelled samples in class $k$ could have been predicted class $l$ under binomial with $1 - \frac{\delta}{K^2}$ chance.
-  The sets are centred around the counts $\hat{\mathcal{K}}_{l,k}n(k)$ and thus are narrow when $\hat{\mathcal{K}}_{l,k}n(k)$ is close to 0 or $n(k)$.
-  When our predicted model is good, $\hat{\mathcal{K}}_{l,k}$ will be close to 0 for $l \neq k$ and close to 1 for $l = k$, which means $\max_{l,k \in \{1,\dots,K\}} \max_{p \in C_{l,k}} |\hat{\mathcal{K}}_{l,k} - p| $ is small, and we have a narrower confidence interval.
-  Of course, we also have narrow intervals when our model predicts the wrong class every time, and so the converse is not true.
+    \begin{proof}
+      We provide a proof sketch.
+      To prove validity, we bound the estimator error using Holder's Inequality
+      \begin{equation}
+        |\theta^\star - \nu_k^T\widehat{\mathbb{P}}_{Y^\prime}| = |\nu_k^T\mathbb{P}_{Y^\prime} - \nu_k^T\widehat{\mathbb{P}}_{Y^\prime}| \leq || \nu_k^T \widehat{\mathcal{K}}^{-1} ||_1 (|| \mathbb{P}_{\hat{Y}^\prime} - \widehat{\mathbb{P}}_{\hat{Y}^\prime}||_\infty + \max_{k \in \{1,\dots,K\}} || \widehat{\mathcal{K}}_k - \mathcal{K}_k ||_\infty).
+      \end{equation}
+      The term $|| \nu_k^T \widehat{\mathcal{K}}^{-1} ||_1$ can be estimated empirically.
+      We bound first term of sum by $\sqrt{\frac{1}{2N} \log \frac{2}{\alpha - \delta}}$ from above with probability $1 - (\alpha - \delta)$ using DKWM inequality \citep{Massart1990}.
+      We bound each $| \widehat{\mathcal{K}}_{k,l} - \mathcal{K}_{k,l} |$ from below by $\max_{l,k \in \{1,\dots,K\}} \max_{p \in C_{l,k}} |\widehat{\mathcal{K}}_{l,k} - p|$ with probability $\frac{\delta}{K^2}$ using definition of $C_{l,k}$. 
+      Taking a union bound over all elements in $\widehat{\mathcal{K}}$ (Bonferroni correction) and complements bounds the second term with probability $1 - \delta$.
+      Then a union between these sums will yield the desired result.
+    \end{proof}
+    Intuitively, the set $C_{l,k}$ contains the prediction probabilities $p$ that are consistent with the observed count $\widehat{\mathcal{K}}_{k,l}$.
+    The sets are centred around the counts $\hat{\mathcal{K}}_{l,k}n(k)$ and thus are narrow when $\hat{\mathcal{K}}_{l,k}n(k)$ is close to 0 or $n(k)$.
+    When our predicted model is good, $\hat{\mathcal{K}}_{l,k}$ will be close to 0 for $l \neq k$ and close to 1 for $l = k$, which means $\max_{l,k \in \{1,\dots,K\}} \max_{p \in C_{l,k}} |\hat{\mathcal{K}}_{l,k} - p| $ is small, and we have a narrower confidence interval.
+    Of course, we also have narrow intervals when our model predicts the wrong class every time, and so the converse is not true.
 
   \paragraph{Weaknesses} 
-  As with covariate shift, label shift performs well under idealized conditions, but there are a number of issues and settings that make it less powerful or even invalid.
+  As with covariate shift, label shift performs well under idealized conditions, but there are issues and settings that make it less powerful or even invalid.
   \begin{enumerate}
     \item Difficulty identifying label shift.
-    \item Small class count $n(k)$s cause wider intervals.
-    \item Discrete/categorical response variables are required under this formulation.
+    \item Small class counts $n(k)$ cause wider intervals.
+    \item This formulation requires discrete response variables.
   \end{enumerate}
-  The primary issue here is that because we do not see the true labels in the unlabelled dataset, we cannot concretely identify that label shift is in fact happening.
-  As a proxy, we can look at class proportions for the predicted values, however this assumes that the prediction model is good, which we cannot guarantee, and that the underlying joint distributions $\mathbb{P}_{X, Y}, \mathbb{P}_{X^\prime, Y^\prime}$ are the same, which is untrue under label shift assumptions.
-  We can however (somewhat) accurately identify label shift using domain expertise.
-  Returning to the income quantile example, the upper-class neighbourhood will clearly have a higher proportion of high income quantile individuals than the general population.
 
-  There are a number of settings where label shift admits wider confidence intervals. 
-  Notice when class $k$ is rare in the labelled data, $n(k)$ is small, and hence each $p \in C_{l,k}$ must be small to have inclusion (when $p$ gets smaller, the inclusion interval for $C_{l,k}$ moves left).
-  This in turn shrinks $|\hat{\mathcal{K}}_{l,k} - p| < p$, which narrows the confidence interval $\mathcal{C}_\alpha^{PP}$.
-  Thus, when the minimum observed label count is small, inference is less powerful.
-  This reinforces the need for a large labelled sample size $n$, to ensure the counts for each $n(k)$ are substantial.
+  The primary issue is that since we do not see the true labels in the unlabelled dataset, we cannot concretely identify that label shift occurs.
+  As a proxy, we can look at class proportions for the predicted values.
+  This assumes that the prediction model is good, and that the underlying joint distributions $\mathbb{P}_{X, Y}, \mathbb{P}_{X^\prime, Y^\prime}$ are the same, which contradicts label shift assumptions.
+  However, we can partially identify label shift using domain expertise.
+  Returning to the income quantile example, the upper-class neighbourhood will clearly have a higher proportion of high income quantile individuals than the general population, which can be estimated using previous data.
 
-  Furthermore, for a fixed $n$, as the number of valid classes $K$ increases, $\hat{\mathcal{K}}_{l,k}$, being a proportion of observed predictions will decrease (unless the prediction model is very good), and hence each $p \in C_{l,k}$ must be smaller, by the same logic as above, thereby narrowing the confidence interval.
-  This shows that there may be merit to combine classes when it makes sense, to generate more powerful inference, regardless of ML model.
-  In the income examples, we could take quantiles (5 classes) vs 10\% bands (10 classes).
-  However, this also makes inference less powerful with respect to interpretation, as we are now drawing conclusions on a larger population (class) of people, which may have internal differences.
+  There are a number of settings where label shift produces wider confidence intervals. 
+  Notice when class $k$ is rare in the labelled data, $n(k)$ is small, and hence each $C_{l,k}$ is a wider sub-interval of $[0, 1]$, as the inclusion interval is a greater proportion of $[0, n(k)]$ for fixed $p$.
+  This in turn increases each $\max_{p \in C_{l,k}} |\widehat{\mathcal{K}}_{l,k} - p|$, widening the confidence interval.
+  Thus, when the maximum observed label count is small, inference is less powerful.
+  This reinforces the need for a large $n$ to ensure each $n(k)$ is substantial.
 
-  Though the discrete case has nice mathematical intuition, oftentimes we want to conduct inference on the continuous scale.
-  Instead of estimating average population income by taking the product of income quantile proportions times the median income in each quantile, we can simply take a continuous point estimate.
-  To do this, we can treat $\mathbb{P}_{Y^\prime}, \mathbb{P}_{\hat{Y}^\prime}$ as measures (or densities), and the confusion matrix $\mathcal{K}$ as a kernel mapping true labels to predicted labels.
+  Furthermore, for a fixed $n$, as the number of valid classes $K$ increases, the inclusion intervals for $C_{l,k}$ increase as we do a Bonferroni correction and scale the quantiles by $\frac{1}{K^2}$.
+  This shows that there is merit to combining classes to decrease $K$.
+  In the income examples, we could take quantiles (5 classes) as opposed to 10\% bands (10 classes).
+  However, this also makes inference less powerful with respect to interpretation, as we are drawing conclusions on a larger population of people, which may have internal differences.
+
+  Though the discrete case has nice mathematical formulation, oftentimes we want to conduct inference on the continuous scale.
+  Instead of estimating average population income by multiplying income quantile proportions by median intra-quantile income, we can simply take a continuous point estimate.
+  To do this, we can treat $\mathbb{P}_{Y^\prime}, \mathbb{P}_{\hat{Y}^\prime}$ as continuous measures that admit densities, and the confusion matrix $\mathcal{K}$ as a kernel mapping true labels to predicted labels.
   The math will be omitted.
 
 
-\section{PPI++}
-  As an extension to PPI, (Angelopoulos et al) developed PPI++, efficient prediction-powered inference, that provides solutions to core issues with the standard PPI, and elaborates on the theory presented in the original paper.
-  In this section, we will highlight the main benefits provided in (REF).
-  Their solutions provide the following fixes:
+\section{PPI++} \label{sec: ppiplus}
+  As an extension to PPI, \cite{Angelopoulos2024} developed PPI++, \textit{efficient prediction-powered inference}, that addresses core limitation of the original PPI method and elaborates on theory presented in the original paper.
+  In this section, we highlight the main benefits provided in \cite{Angelopoulos2024}.
+  Their solutions provide the following:
   \begin{enumerate}
-    \item A new CLT-style confidence interval that can be directly computed from point and variance estimates. This removes the need to do a grid search approach for non-differentiable losses, mentioned in \cref{sec: ppi method}, improving computational efficiency.
-    \item A power-tuning method that defaults PPI to the standard one if the predictions are inaccurate. This will ensure the PPI intervals are at least as narrow standard ones, an issue raised in the mean estimation example, \cref{sec: mean est}.
+    \item A new CLT-style confidence interval. This removes the need to do a grid search for non-differentiable losses, mentioned in \cref{sec: ppi method}, improving computational efficiency.
+    \item A power-tuning method that defaults to standard inference if the predictions are inaccurate. This ensures the PPI intervals are never wider than standard confidence intervals, an issue raised in \cref{sec: mean est}.
   \end{enumerate}
-  Before introducing the PPI++ algorithm, we define variance estimates $\hat{H}, \hat{V} = \frac{n}{N}\hat{V}_f + \hat{V}_\Delta \in \mathbb{R}^{p \times p}$ for an arbitrary MLE $\theta$.
+
+  Before introducing the PPI++ algorithm, we define variance estimates for an estimator $\theta$.
   For arbitrary vectors $A_\theta(Z_i), B_\theta(Z_i) \in \mathbb{R}^p$, we define the covariance estimate as
   \begin{equation}  \label{def: cov}
-    \widehat{\Cov}_k(A_\theta, B_\theta) = \frac{1}{k} (A_\theta(Z_i) - \bar{A}_\theta)(B_\theta(Z_i) - \bar{B}_\theta)^T, \qquad \bar{A}_\theta = \sum_{i = 1}^k A_\theta(Z_i), \bar{B}_\theta = \sum_{i = 1}^k B_\theta(Z_i).
+    \widehat{\Cov}_k(A_\theta, B_\theta) = \frac{1}{k} \sum_{i = 1}^k (A_\theta(Z_i) - \bar{A}_\theta)(B_\theta(Z_i) - \bar{B}_\theta)^T, \quad \bar{A}_\theta = \frac{1}{k}\sum_{i = 1}^k A_\theta(Z_i), \bar{B}_\theta = \frac{1}{k}\sum_{i = 1}^k B_\theta(Z_i).
   \end{equation}
-  Moreover, $\widehat{\Cov}(A_\theta) = \widehat{\Cov}(A_\theta, \widehat{\Cov}(A_\theta))$.
-  In our setting, when $k = n$, we are estimating covariance over our labelled dataset, and when $k = N + n$, we are estimating over both labelled and unlabelled datasets.
+  We write $\widehat{\Cov}(A_\theta) = \widehat{\Cov}(A_\theta, A_\theta)$.
+  When $k = n$, we are computing sample covariance over our labelled dataset, and when $k = N + n$, we are computing over both labelled and unlabelled datasets.
   The $Z_i$ are the covariates paired with true response or prediction.
   Then we define
   \begin{align}
-    \widehat{V}_f &= \widehat{\Cov}_{N + n}(\lambda \nabla L_\theta(X, \hat{Y})), \qquad 
-    \widehat{V}_\Delta  = \widehat{\Cov}_n(\nabla L_\theta(X, Y) - \lambda \nabla L_\theta(X, \hat{Y})) \\
-    \hat{H} &= \widehat{\mathbb{E}}(-\nabla^2 L_\theta(X, Y)) = \sum_{i= 1}^n \nabla^2  L_\theta(X_i, Y_i).
+    \widehat{V}_f &= \widehat{\Cov}_{N + n}(\lambda \nabla L_\theta(X_i, \hat{Y}_i)), \qquad 
+    \widehat{V}_\Delta  = \widehat{\Cov}_n(\nabla L_\theta(X_i, Y_i) - \lambda \nabla L_\theta(X_i, \hat{Y}_i)) \\
+    \widehat{H} &= \widehat{\mathbb{E}}(-\nabla^2 L_\theta(X_i, Y_i)) = -\frac{1}{n}\sum_{i= 1}^n \nabla^2  L_\theta(X_i, Y_i).
   \end{align}
-  Here, $L_\theta^{(1)}$ is the average gradient of loss on labelled and unlabelled data, and $L_\theta^{(2)}$ is the average of $\nabla L_\theta(X, Y) - \lambda \nabla L_\theta(X, \hat{Y})$ on labelled data.
-  $H$ is the Hessian of the loss function, and $V$ is the covariance of our PPI estimator.
-  Both are consistent estimators of the variance of MLE $\theta$, and together form the sandwich variance estimate 
+  The parameter $\lambda$ will be introduced in \cref{sec: power tune}.
+  Here, $\widehat{H} \in \mathbb{R}^{p \times p}$ is the Hessian of the loss function, and $\widehat{V} = \frac{n}{N}\widehat{V}_F + \widehat{V}_\Delta \in \mathbb{R}^{p \times p}$ is the covariance of our PPI++ estimator.
+  Combining these estimates yields the sandwich variance estimator, which is a consistant estimator of the asymptotic variance of $\theta$ \citep{White1980},
   \begin{equation} \label{eq: asymp var}
-    \hat{\Sigma} = \hat{H}^{-1}\hat{V}\hat{H}^{-1}
+    \widehat{\Sigma} = \widehat{H}^{-1}\widehat{V}\widehat{H}^{-1}
   \end{equation}
 
 
-  \subsection{Power Tuning}
-    In general, when the prediction model is poor, which we diagnose through the correlation between true values and predicted values on the labelled data, the PPI inference actually increases the variance compared to standard inference.
-    This is shown explicitly in \cref{sec: mean est} for mean estimation, but holds for general estimators and loss functions.
-    To maintain the superiority of PPI over classical methods in the large unlabelled setting, AEA introduces a tuning parameter $\lambda \in [0, 1]$ that toggles between classical and PPI inference.
-    In this way we rewrite the PPI estimator from \cref{eq: ci} as
+  \subsection{Power Tuning} \label{sec: power tune}
+    In general, when the prediction model is poor, PPI increases uncertainty compared to standard inference.
+    This can be diagnosed through the correlation between true values and predicted values, which shown explicitly in \cref{sec: mean est} for mean estimation, and holds for general estimators and loss functions.
+    To ensure the superiority of PPI over standard methods, AEA introduces a tuning parameter $\lambda \in [0, 1]$ that moves between standard and PPI inference.
+    We rewrite the PPI estimator from \cref{eq: ci} as
     \begin{equation} \label{eq: ppi++}
       \hat{\theta}^{PP++} = \argmin_{\theta \in \mathbb{R}^p} \left[ \frac{1}{n} \sum_{i = 1}^n L_\theta(X_i, Y_i) +  \frac{\lambda}{N} \sum_{i = 1}^N  L_\theta(X_i^\prime, \hat{Y}_i^\prime) - \frac{\lambda}{n} \sum_{i = 1}^n L_\theta(X_i, \hat{Y}_i)\right].
     \end{equation} 
-    When $\lambda = 1$, this reverts to the PPI estimator in \cref{eq: ci}, and when $\lambda = 0$, the estimator minimizes loss on the labelled data, which is exactly classical inference.
-    Thus, confidence intervals around $\hat{\theta}^{PP++}$ can be no worse than either method.
+    When $\lambda = 1$, this reverts to the PPI estimator in \cref{eq: ci}, and when $\lambda = 0$, the estimator minimizes loss solely on the labelled data, which is exactly standard inference.
+    Thus, with appropriate choice of $\lambda$, confidence intervals around $\hat{\theta}^{PP++}$ can be no worse than either method.
     This of course does not guarantee our PPI++ confidence interval has good coverage or narrow width, but it guarantees that it will outperform standard inference.
-    Bad predictions still mean we cannot leverage the unlabelled data to improve inference, but PPI++ is robust to bad estimators in the sense we do not have to manually check if our predictions are good.
+    Bad predictions still mean we cannot leverage the unlabelled data to improve inference, but PPI++ is robust in the sense we do not have to manually check if our predictions are good.
     AEA proposes to optimize $\lambda$ by minimizing the trace of the asymptotic variance $\Sigma_\lambda$ in \cref{eq: asymp var} with respect to $\lambda$ (note that this does not account for correlations between parameters).
     \begin{align} \label{eq: opt lambda}
-      \hat{\lambda} &= \argmin_{\lambda \in \mathbb{R}} \text{Trace}(\hat{\Sigma}_\lambda) \\
-      &= \frac{\text{Trace}(\widehat{H}_{\hat{\theta}}^{-1} (\widehat{\Cov}_n(\nabla L_{\hat{\theta}}(X, Y), \nabla L_{\hat{\theta}}(X, \hat{Y})) + \widehat{\Cov}_n(\nabla L_{\hat{\theta}}(X, \hat{Y}), \nabla L_{\hat{\theta}}(X, Y))) \widehat{H}_{\hat{\theta}}^{-1})}{2(1 + \frac{n}{N})\text{Trace}(\widehat{H}_{\hat{\theta}}^{-1} \widehat{\Cov}_{N + n}(\nabla L_{\hat{\theta}}(X, \hat{Y}))\widehat{H}_{\hat{\theta}}^{-1})}.
+      \hat{\lambda} &= \argmin_{\lambda \in \mathbb{R}} \text{Trace}(\widehat{\Sigma}_\lambda) \\
+      &= \frac{\text{Trace}(\widehat{H}_{\hat{\theta}}^{-1} (\widehat{\Cov}_n(\nabla L_{\hat{\theta}}(X_i, Y_i), \nabla L_{\hat{\theta}}(X_i, \hat{Y}_i)) + \widehat{\Cov}_n(\nabla L_{\hat{\theta}}(X_i, \hat{Y}_i), \nabla L_{\hat{\theta}}(X_i, Y_i))) \widehat{H}_{\hat{\theta}}^{-1})}{2(1 + \frac{n}{N})\text{Trace}(\widehat{H}_{\hat{\theta}}^{-1} \widehat{\Cov}_{N + n}(\nabla L_{\hat{\theta}}(X_i, \hat{Y}_i))\widehat{H}_{\hat{\theta}}^{-1})}.
     \end{align}
-    Note that there is no guarantee that $\hat{\lambda} \in [0, 1]$, which we need to guarantee convexity of our estimator in \cref{eq: ppi++}, and so we set it directly at 0 or 1 if it exceeds those bounds.
+    Note that there is no guarantee that $\hat{\lambda} \in [0, 1]$, which AEA mention we need to guarantee convexity of our estimator in \cref{eq: ppi++}, and so we set it directly at 0 or 1 if it exceeds those bounds.
     The covariance estimates are as described in \cref{def: cov}.
 
-
-
   \subsection{General PPI Confidence Intervals}
-    AEA provides PPI++ confidence intervals for a general set of estimators called \textit{M-estimators}, which broadly contains estimators that are solutions to optimizing an objective loss function, i.e. anything of the form $\theta^\star = \argmin_{\theta \in \mathbb{R}^p} L_\theta(X, Y)$.
-    We assume that the loss function $L$ is differentiable at $\theta^\star$ almost everywhere on $\mathcal{X} \times \mathcal{Y}$, locally Lipschitz around $\theta^\star$, and admits a non-negative Hessian $\nabla^2 L$ (this implies convexity).
+    AEA provides PPI++ confidence intervals for a general set of estimators called \textit{M-estimators}, which are solutions to optimizing an objective loss function, i.e. anything of the form $\theta^\star = \argmin_{\theta \in \mathbb{R}^p} L_\theta(X_i, Y_i)$.
+    We assume that the loss function $L$ is differentiable at $\theta^\star$ almost everywhere on $\mathcal{X} \times \mathcal{Y}$, locally Lipschitz in $\theta$ around $\theta^\star$, and admits a non-negative Hessian $\nabla^2 L$ (this implies convexity around $\theta^\star$).
     We derive PPI++ $(1 - \alpha)$ confidence intervals in the following way.
     \begin{enumerate}
-      \item Compute the point estimate from original PPI, $\hat{\theta}^{PP}$.that is, solve \cref{eq: ppi++} with $\lambda = 1$ using MLE methods.
+      \item Compute the point estimate $\hat{\theta}^{PP}$ from original PPI method. That is, solve \cref{eq: ppi++} with $\lambda = 1$.
       \item Tune the weight parameter $\lambda$ by plugging $\hat{\theta}^{PP}$ into \cref{eq: opt lambda} to get $\hat{\lambda}$.
-      \item Derive the PPI++ estimate $\hat{\theta}^{PP++}$ by using $\hat{\lambda}$ in solving \cref{eq: ppi++}.
-      \item Compute the estimate of variance $\hat{\Sigma}$ from \cref{eq: asymp var} using $\hat{\theta}^{PP++}$.
+      \item Derive the PPI++ estimate $\hat{\theta}^{PP++}$ by solving \cref{eq: ppi++} with $\lambda = \hat{\lambda}$.
+      \item Compute the estimate of variance $\widehat{\Sigma}$ from \cref{eq: asymp var} using $\hat{\theta}^{PP++}$.
       \item Return the confidence interval for each individual parameter $\theta_j$, $j = 1,\dots,p$ as \begin{equation}
-        \mathcal{C}_\alpha^{PP++} = \left( \hat{\theta}_j^{PP++} \pm z_{1 - \frac{\alpha}{2p}}\sqrt{\frac{\Sigma_{jj}}{n}}\right).
+        \mathcal{C}_\alpha^{PP++} = \left( \hat{\theta}_j^{PP++} \pm z_{1 - \frac{\alpha}{2p}}\sqrt{\frac{\widehat{\Sigma}_{jj}}{n}}\right).
       \end{equation}
     \end{enumerate}
-    Under the conditions on $L$ described above, AEA shows that the PPI++ confidence intervals are also theoretically valid, that is $\mathbb{P}(\theta^\star \in  \mathcal{C}_\alpha^{PP++})$.
+    Under the assumptions on $L$ described above, AEA shows that the PPI++ confidence intervals are also theoretically valid, that is $\mathbb{P}(\theta^\star \in  \mathcal{C}_\alpha^{PP++}) \geq 1 - \alpha$.
     As before, we apply a Bonferroni correction in forming our confidence intervals, which give more conservative bounds.
-    AEA shows that these PPI++ confidence intervals are asymptotically equivalent with the PPI intervals in \cref{eq: ci}, in that the same region around $\theta^\star$ will be included in both sets.
+    AEA shows that these PPI++ confidence intervals are asymptotically equivalent with the PPI intervals in \cref{eq: ci}.
     This proof will be omitted.
 
-
 \section{Simulations}
-  
+  To verify properties introduced in this paper, we run a set of simulations.
+  We consider the following problems:
+  \begin{enumerate}
+    \item Estimating the mean price of an apartment (in \$1,000s) based on number of bathrooms and bedrooms, square footage, location through longitude and latitude, state, and pet-friendliness. Data from \cite{Apartment2019}.
+    \item Estimating field goal percentage (proportion of shots made) for NBA players in 2017 based on quarter, time left on game clock and shot clock, number of dribbles, distance from closest defender, distance from net, and location (home or away). Data from \cite{Becker2016}.
+  \end{enumerate}
+  We use the derivations in \cref{sec: mean est} to compute PPI and PPI++ 95\% confidence intervals, and compare them to standard intervals. 
+  For PPI++ with mean estimation, $\hat{\lambda} = \frac{\widehat{\Cov}_n(Y_i, \hat{Y}_i)}{(1 + \frac{n}{N}) \widehat{\Var}_{N + n}(\hat{Y}_i)}$ is used.
+  To get our predictions, we run gradient boosting.
+  The apartment example illustrates PPI under more ideal settings, while the basketball setting illustrates results with a poor prediction model.
+
+  \cref{fig: losswidth} compares prediction error to confidence interval width. 
+  In the apartment example, we see that as the root mean squared error (RMSE) increases, meaning the predictions are worse, the PPI and PPI++ intervals get wider, resulting in a loss of power.
+  Moreover, this decay is at a linear rate.
+  Since we have fixed $n$, the standard confidence intervals are the same in expectation, and only differ due to sample randomness.
+  This verifies that the quality of predictions have a substantial effect on inference.
+  The basketball example shows that PPI performs markedly worse when predictions are poor compared to standard inference, but PPI++ still provides narrower intervals (we have $\hat{\lambda}$ small but positive), as desired.
+  We remark that as long as the predictions are somewhat positively correlated with the true labels, i.e. $\widehat{\Cov}_n(Y_i, \hat{Y}_i) > 0$, $\hat{\lambda}$ will never be 0.
+  Additionally, we have $\Corr(Y_i, \hat{Y}_i) \approx 0.25$ and $\frac{\Var(Y_i)}{\Var(\hat{Y}_i)} \approx 1.3$, which together verifies our condition in \cref{eq: mean var comp} for when PPI will have higher variance than standard methods.
+
+  \cref{fig: nwidth} compares how the sample size $n$ compares to confidence interval width.
+  Naturally, as we get more labelled data, standard inference becomes more powerful, which is seen for both examples.
+  However, at a certain point, PPI does not get substantial decrease in confidence interval width, which means that we do not need an excessive amount of labelled data to see the benefits of PPI, though it is problem-dependent what a specific threshold would be.
+  In our specific examples, the PPI++ intervals seem to follow either standard inference or PPI, which highlights its robustness to poor predictions (without the need for manual adjustment).
+  We should note that in each of our experiments, the confidence intervals do cover the true means, and so there is no bias induced by PPI estimators.
+
+  \begin{figure}[H]
+    \centering
+    \includegraphics[scale=0.6]{losswidth.pdf}
+    \caption{To modify prediction error, we toggle the learning rate of our gradient boosting algorithm, $\gamma \in \{0.00001, 0.0001, 0.001, 0.01, 0.1, 0.3, 0.5 \}$ (other hyperparameters were left as default). We then compute the confidence interval width for each method. Note that there is no PPI++ point for the largest loss in the Basketball plot because $\lambda$ cannot be computed due to the ML model only predicting misses.}
+    \label{fig: losswidth}
+  \end{figure}
+
+
+  \begin{figure}[H]
+    \centering
+    \includegraphics[scale=0.6]{nwidth.pdf}
+    \caption{To test effect of labelled sample size on inference, we take the percentage of points in labelled dataset $q \in \{0.01, 0.05, 0.1, 0.2, 0.3, 0.5\}$. We tune the learning rate, max depth, and number of trees in our gradient boosting model with cross validation to get a good fit. We then compute confidence interval width for each method.}
+    \label{fig: nwidth}
+  \end{figure}
 
 \newpage
-
-\section{Discussion} 
-
-We made amazing contributions to the world of musical fractal pasta 
-\citep{McDonald2017,Tibshirani2013}. We use Natbib, so be sure to use
-\citep{Stein1981} for parenthetical references. Or you can say, according to
-\citet{HastieTibshirani2009}, we should strive to balance truth and lies.
 
 
 \bibliographystyle{rss}

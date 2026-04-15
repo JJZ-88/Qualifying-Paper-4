@@ -1,0 +1,679 @@
+\PassOptionsToPackage{dvipsnames}{xcolor}
+\documentclass{beamer}
+
+\usepackage{graphicx} % Allows including images
+\usepackage{booktabs} % Allows the use of \toprule, \midrule and \bottomrule in tables
+\usepackage{tikz}
+\usepackage{listings}
+\usetikzlibrary{calc, positioning}
+%\usepackage{colortbl}
+
+\setbeamertemplate{footline}{%
+\hfill\usebeamertemplate***{navigation symbols}
+\hspace{1cm}\insertframenumber{}/\inserttotalframenumber}
+\setbeamertemplate{navigation symbols}{}
+
+\newcommand{\Var}{\text{Var}}
+\newcommand{\Cov}{\text{Cov}}
+\newcommand{\Corr}{\text{Corr}}
+\def\argmin{\operatornamewithlimits{arg\,min}}
+\def\argmax{\operatornamewithlimits{arg\,max}}
+
+
+
+% ---------- Colors ----------
+\definecolor{rkeyword}{RGB}{0,0,180}
+\definecolor{rcomment}{RGB}{0,128,0}
+\definecolor{rstring}{RGB}{163,21,21}
+\definecolor{codebg}{RGB}{248,248,248}
+\definecolor{bordergray}{RGB}{200,200,200}
+
+% ---------- R language definition ----------
+\lstdefinelanguage{Rcode}{
+  keywords={if, else, for, while, repeat, function, return,
+            TRUE, FALSE, NULL, NA, Inf, NaN, in, next, break},
+  keywordstyle=\color{rkeyword}\bfseries,
+  sensitive=true,
+  comment=[l]{\#},
+  commentstyle=\color{rcomment}\itshape,
+  string=[b]",
+  stringstyle=\color{rstring},
+  morestring=[b]',
+}
+
+% ---------- R code style ----------
+\lstdefinestyle{Rinput}{
+  language=Rcode,
+  basicstyle=\ttfamily\scriptsize,
+  backgroundcolor=\color{codebg},
+  frame=single,                   % box around code
+  framerule=0.6pt,
+  rulecolor=\color{bordergray},
+  xleftmargin=12pt,
+  xrightmargin=12pt,
+  numbers=left,
+  numberstyle=\tiny\color{rcomment},
+  numbersep=8pt,
+  showstringspaces=false,
+  breaklines=true,
+  tabsize=2,
+  aboveskip=4pt,
+  belowskip=4pt,
+  literate=
+    {<-}{{{\color{rkeyword}<-}}}2
+    {\%>\%}{{{\color{rkeyword}\%>\%}}}3
+    {|}{{{\color{rkeyword}|}}}1,
+}
+
+\graphicspath{{fig/}}
+
+\title{Improving Inference with Large Datasets}
+\subtitle{based on \textit{Prediction Powered Inference} by Angelopoulos et al.}
+
+\author{Justin Zhang}
+
+\institute
+{
+    University of British Columbia
+}
+\date{\today} % Date, can be changed to a custom date
+
+
+\begin{document}
+
+\begin{frame}
+    \maketitle
+\end{frame}
+
+\begin{frame}{Motivating Example}
+    \begin{columns}
+        \column{0.5\textwidth}
+            \includegraphics[scale=0.3]{wildfire.png}
+        \column{0.5\textwidth}
+            Using satellite imaging to predict deforestation or wildfire coverage.    \end{columns}
+\end{frame}
+
+\begin{frame}{Table of Contents}
+    \begin{enumerate}
+        \item Motivating Example
+        \item PPI Method
+        \item Mean Estimation
+        \item Limitations
+        \item Covariate Shift
+        \item Label Shift
+        \item PPI++
+        \item Examples
+    \end{enumerate}
+    
+\end{frame}
+
+\begin{frame}{Auxiliary Data Sources}
+    \begin{columns}[T]
+    \begin{column}{0.45\textwidth}
+    \centering
+      \textbf{(a) Satellite Imagery}\\[4pt]
+      \centering
+      \includegraphics[height=3cm, keepaspectratio]{wildfire.png}
+      \vspace{8pt}
+      
+      \textbf{(c) Astronomical Objects}\\[4pt]
+      \includegraphics[height=3cm, keepaspectratio]{galaxy.png}
+    \end{column}
+    
+    \begin{column}{0.45\textwidth}
+      \centering
+      \textbf{(b) Cell Information}\\[4pt]
+      \includegraphics[height=3cm, keepaspectratio]{rna.png}
+      \vspace{8pt}
+      
+      \textbf{(d) Administrative Data}\\[4pt]
+      \includegraphics[height=3cm, keepaspectratio]{adminforms.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Data}
+    \begin{columns}
+        \begin{column}{0.7\textwidth}
+            \centering
+            \begin{tikzpicture}
+                \foreach \lx/\ly/\rx/\ry in {
+                    -1.2/4.2/0.8/3.8, -0.9/3.9/1.1/3.1, -1.3/4.0/0.6/3.6, -0.7/4.3/1.0/3.9,-1.1/3.7/0.9/2.2, -0.5/3.5/1.2/3.2, -1.4/3.3/0.4/3.7,-0.8/3.1/1.3/3.4, -1.0/3.0/0.7/3.3, -0.6/3.2/1.1/3.0, -1.2/2.8/0.8/3.1, -0.4/2.6/1.2/2.9, -1.1/2.5/0.8/2.7, -0.7/2.3/1.0/2.6, -1.4/2.7/0.3/2.4, -0.9/2.2/1.1/2.5, -0.3/2.4/0.3/2.1, -1.2/2.0/0.6/2.3, -0.8/1.9/0.9/2.2, -1.0/1.7/1.2/2.0
+                }{
+                \begin{scope}
+                    \clip (0,3) circle (1.5cm);
+                    \draw[gray!40] (\lx,\ly) -- (\rx,\ry);
+                    \filldraw[blue!60] (\lx,\ly) circle (1.5pt);
+                    \filldraw[red!60]  (\rx,\ry) circle (1.5pt);
+                \end{scope}
+                }
+
+                \node[circle, draw, minimum size=3cm] (top) at (0,3) {};
+                \draw (top.north) -- (top.south);
+                \node[left]  at (top.west)  {$\mathcal{X}$};
+                \node[right] at (top.east)  {$\mathcal{Y}$};
+
+                \foreach \lx/\ly/\rx/\ry in {
+                -2.7/0.5, -2.6/-0.3, -2.5/0.7, -2.8/-0.1, -2.4/0.3/, -2.9/0.6, -2.3/-0.5/, -2.7/-0.2/, -2.5/0.8/, -2.6/0.1/
+                }{
+                \begin{scope}
+                    \clip (-2,0) circle (1cm);
+                    \filldraw[blue!60] (\lx,\ly) circle (1.5pt);
+                \end{scope}
+                }
+
+                \node[circle, draw, minimum size=2cm] (n1) at (-2,0) {};
+                \draw (n1.north) -- (n1.south);
+                \node[left]  at (n1.west)  {$X^\prime$};
+                \node[right] at (n1.east)  {$Y^\prime$};
+
+                \foreach \lx/\ly/\rx/\ry in {
+                1.3/0.4/2.7/-0.2, 1.4/-0.3/2.6/0.5, 1.2/0.1/2.8/0.3
+                }{
+                \begin{scope}
+                    \clip (2,0) circle (1cm);
+                    \draw[gray!40] (\lx,\ly) -- (\rx,\ry);
+                    \filldraw[blue!60] (\lx,\ly) circle (1.5pt);
+                    \filldraw[red!60]  (\rx,\ry) circle (1.5pt);
+                \end{scope}
+                }
+
+                \node[circle, draw, minimum size=2cm] (n2) at (2,0) {};
+                \draw (n2.north) -- (n2.south);
+                \node[left]  at (n2.west)  {$X$};
+                \node[right] at (n2.east)  {$Y$};
+
+                \draw[->, >=stealth, thick] (top) -- (n1);
+                \draw[->, >=stealth, thick] (top) -- (n2);
+            \end{tikzpicture}
+        \end{column}
+        \begin{column}{0.3\textwidth}
+            Large unlabelled dataset and small labelled dataset, \textit{representative of the population}. We want to conduct inference on this data.
+        \end{column}
+        
+    \end{columns}
+    
+\end{frame}
+
+\begin{frame}{Measuring Uncertainty}
+    \begin{columns}
+        \begin{column}{0.7\textwidth}
+            \centering
+            \begin{tikzpicture}
+                \foreach \lx/\ly/\rx/\ry in {
+                -1.0/3.8/0.4/4.6, -0.8/4.8/0.9/4.1, -1.1/4.2/0.2/3.7, -0.5/3.5/1.0/4.4, -0.9/4.5/0.3/3.8, -0.4/4.3/1.1/4.0, -1.0/4.0/0.6/4.9, -0.6/3.6/0.8/4.3, -0.7/4.7/0.2/3.9, -0.3/4.1/0.9/3.6
+                }{
+                \begin{scope}
+                    \clip (0,4) circle (1.25cm);
+                    \draw[gray!40] (\lx,\ly) -- (\rx,\ry);
+                    \filldraw[blue!60]  (\lx,\ly) circle (1.5pt);
+                    \filldraw[Violet!70] (\rx,\ry) circle (1.5pt);
+                \end{scope}
+                }
+
+                \node[circle, draw, minimum size=2.5cm] (n1) at (0,4) {};
+                \draw (n1.north) -- (n1.south);
+                \node[left]  at (n1.west) {$\textcolor{blue}{X'}$};
+                \node[right] at ($(n1.east)+(0, 0.25)$) {$\textcolor{red}{Y'}$};
+                \node[right] at ($(n1.east)+(0,-0.25)$) {$\textcolor{Violet}{\hat{Y}'}$};
+
+                \foreach \lx/\ly/\rx/\ry/\vx/\vy in {
+                -0.8/0.7/0.7/0.8/0.9/0.3, -0.9/-0.3/0.8/-0.5/0.6/0.7, -0.6/0.9/0.9/0.4/0.7/-0.7
+                }{
+                \begin{scope}
+                    \clip (0,0) circle (1.25cm);
+                    \draw[gray!40] (\lx,\ly) -- (\rx,\ry);
+                    \draw[gray!40] (\lx,\ly) -- (\vx,\vy);
+                    \filldraw[blue!60]   (\lx,\ly) circle (1.5pt);
+                    \filldraw[red!60]    (\rx,\ry) circle (1.5pt);
+                    \filldraw[Violet!70] (\vx,\vy) circle (1.5pt);
+                \end{scope}
+                }
+
+                \node[circle, draw, minimum size=2.5cm] (n2) at (0,0) {};
+                \draw (n2.north) -- (n2.south);
+                \node[left]  at (n2.west) {$\textcolor{blue}{X}$};
+                \node[right] at ($(n2.east)+(0, 0.25)$) {$\textcolor{red}{Y}$};
+                \node[right] at ($(n2.east)+(0,-0.25)$) {$\textcolor{Violet}{\hat{Y}}$};
+
+
+                \node[draw, rectangle, right=1.2cm of n1, align=center] (mtheta)
+                    {$m_\theta$\\[2pt]\scriptsize measure of fit};
+                \draw[->, >=stealth, thick] (n1.east) -- (mtheta.west);
+                \node[draw, rectangle, right=1.2cm of n2, align=center] (dtheta)
+                    {$\Delta_\theta$\\[2pt]\scriptsize rectifier};
+                \draw[->, >=stealth, thick] (n2.east) -- (dtheta.west);
+
+                \node[draw, rectangle, align=center] (cpp)
+                    at ($(mtheta)!0.5!(dtheta)$)
+                    {$\mathcal{C}^{PP}$};
+
+                \draw[->, >=stealth, thick] (mtheta.south) -- (cpp.north);
+                \draw[->, >=stealth, thick] (dtheta.north) -- (cpp.south);
+            \end{tikzpicture}
+        \end{column}
+        \begin{column}{0.3\textwidth}
+            \begin{itemize}
+                \item Predictions $\hat{Y}, \hat{Y}^\prime$ from `black box' ML model.
+                \item Forms Confidence interval $\mathcal{C}^{PP}$.
+            \end{itemize}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+\begin{frame}{PPI Setup}
+    \begin{enumerate}
+        \item \textbf{Estimator}: choose an estimator $\theta \in \mathbb{R}^p$.
+        \item \textbf{Loss Function}: choose a loss function $L_\theta: \mathcal{X} \times \mathcal{Y} \to \mathbb{R}$. Require this to be (at least) convex, differentiable around $\theta^\star$ and satisfy \begin{equation*}
+            \mathbb{E}(\nabla L_{\theta^\star}(X_i, Y_i)) = 0.
+        \end{equation*}
+        \item \textbf{Objective}: \begin{equation*}
+            \theta^\star = \text{argmin}_{\theta \in \mathbb{R}^p} \mathbb{E}(L_\theta(X_i, Y_i)). 
+        \end{equation*}
+    \end{enumerate}
+
+\end{frame}
+
+\begin{frame}{PPI Method}
+    \begin{enumerate}
+        \item \textbf{Measure of Fit}: $m_\theta = \frac{1}{N} \sum_{i = 1}^N \nabla L_\theta(X_i^\prime, \hat{Y}_i^\prime)$.
+        \item \textbf{Rectifier}: $\Delta_\theta = \frac{1}{n} \sum_{i = 1}^n (\nabla L_\theta(X_i, Y_i) - \nabla L_\theta(X_i, \hat{Y}_i))$.
+        \item \textbf{PP Point Estimate}: {\small \begin{equation*}
+            \hat{\theta}^{PP} = \text{argmin}_{\theta \in \mathbb{R}^p} \left[ \frac{1}{N} \sum_{i = 1}^N  L_\theta(X_i^\prime, \hat{Y}_i^\prime) + \frac{1}{n} \sum_{i = 1}^n ( L_\theta(X_i, Y_i) - L_\theta(X_i, \hat{Y}_i)) \right]. \end{equation*} }
+        \item \textbf{Threshold}: $w_\theta(\alpha) = z_{1 - \frac{\alpha}{2p}}\sqrt{\frac{\hat{\sigma}_{m_\theta}^2}{N} + \frac{\hat{\sigma}_{\Delta_\theta}^2}{n}}$.
+        \item \textbf{Confidence Interval}: $\mathcal{C}_\alpha^{PP} = \{ \theta: |m_\theta + \Delta_\theta| \leq w_\theta(\alpha)\}$
+    \end{enumerate}
+    We can verify theoretical validity, that is
+    \begin{equation*}
+        \liminf_{n, N \to \infty} \mathbb{P}(\theta^\star \in \mathcal{C}_\alpha^{PP}) \geq 1 - \alpha
+    \end{equation*}
+\end{frame}
+
+\begin{frame}{Mean Estimation}
+    \begin{tikzpicture}
+
+        \draw[thick] (0,0) -- (10,0);
+        \foreach \x in {0, 2, 4, 6, 8, 10}{
+            \draw (\x, 0.1) -- (\x, -0.1);
+        }
+
+        \foreach \x/\y in {
+            0.3/0.15, 0.7/0.25, 1.0/0.10, 1.3/0.20, 0.5/0.30, 1.6/0.15, 0.9/0.08, 1.2/0.28
+        }{
+            \filldraw[red!70] (\x, \y) circle (2pt);
+        }
+        \foreach \x/\y in {
+            4.2/0.20, 4.5/0.25, 4.9/0.12, 5.2/0.22, 5.5/0.18, 5.8/0.28, 6.1/0.15, 6.4/0.22
+        }{
+            \filldraw[Violet!80] (\x, \y) circle (2pt);
+        }
+        \foreach \x/\y in {
+            4.4/0.15, 4.7/0.22, 5.0/0.28, 5.3/0.12, 5.7/0.20, 6.0/0.25, 6.3/0.10, 6.6/0.18, 7.0/0.25, 7.3/0.12, 7.6/0.20, 7.9/0.15
+        }{
+            \filldraw[pink!90!red] (\x, \y) circle (2pt);
+        }
+
+        \filldraw[gray!60] (2.2, 0.0) circle (3pt);
+        % Pink mean x: (4.4+4.7+5.0+5.3+5.7+6.0+6.3+6.6+7.0+7.3+7.6+7.9)/12 = 73.8/12 = 6.15
+        \draw[thick] (2.2, 1.10) -- (6.15, 1.1);
+        \draw (2.2,  1) -- (2.2,  1.1);
+        \draw (6.15, 1) -- (6.15, 1.10);
+        \node[above] at ($(2.2, 1.1)!0.5!(6.15, 1.1)$) {$m_\theta$};
+
+        % Red mean x = 0.94, Violet mean x = 5.33
+        \draw[thick] (0.94, 0.55) -- (5.33, 0.55);
+        \draw (0.94, 0.45) -- (0.94, 0.55);
+        \draw (5.33, 0.45) -- (5.33, 0.55);
+        \node[above] at ($(0.94, 0.55)!0.5!(5.33, 0.55)$) {$\Delta_\theta$};
+    \end{tikzpicture}
+
+    \vspace{20pt}
+
+    \begin{itemize}
+        \item $L_\theta(X, Y) = \frac{1}{2}(\theta - Y)^2, \qquad \frac{d{L_\theta(X, Y)}}{d\theta} = (\theta - Y)$.
+        \item $m_{\theta, mean} =  \textcolor{gray}{\theta} - \frac{1}{N}\sum_{i = 1}^N \textcolor{pink}{\hat{Y}_i^\prime} $.
+        \item $\Delta_{\theta, mean} = \frac{1}{n}\sum_{i = 1}^n (\textcolor{Violet}{\hat{Y}_i} - \textcolor{red}{Y_i}) $.
+        \item $\mathcal{C}_{\alpha, mean}^{PP} = \{ \frac{1}{N}\sum_{i = 1}^N \textcolor{pink}{\hat{Y}_i^\prime} - \frac{1}{n}\sum_{i = 1}^n (\textcolor{Violet}{\hat{Y}_i} - \textcolor{red}{Y_i}) \pm w_{\theta, mean}(\alpha)\}$.
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Mean Estimation Variance}
+    The variance of our prediction powered estimator $\theta^{PP}$ is
+    \begin{align*}
+      \Var (\hat{\theta}^{PP}) = \frac{1}{N} \Var (\hat{Y}_i) + \frac{1}{n} \Var(\hat{Y}_i - Y_i).
+    \end{align*}
+    This decreases uncertainty when
+    \begin{align*}
+        \Var (\hat{\theta}^{PP}) < \Var(\hat{\theta}) \iff \frac{n}{N} < 2\Corr(Y_i, \hat{Y}_i) \sqrt{\frac{\Var(Y_i)}{\Var(\hat{Y}_i)}} - 1.
+    \end{align*}
+    This happens if we have:
+    \begin{enumerate}
+        \item a good prediction model, hence high correlation.
+        \item low model variance, but this induces bias.
+        \item less labelled data, but this weakens predictions.
+    \end{enumerate}
+\end{frame}
+
+\begin{frame}{Limitations}
+    \begin{enumerate}
+        \item Poor ML predictions.
+        \item Computational inefficiency for non-differentiable loss functions.
+        \item Distributional assumption.
+        \item Data availability and quality.
+        \item Complex estimators. 
+    \end{enumerate}
+\end{frame}
+
+\begin{frame}{Distributional Shifts}
+    What happens if our labelled and unlabelled data come from different underlying distributions?
+    \vspace{10pt}
+
+    \begin{itemize}
+        \item Covariate shift.
+        \item Label shift.
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Covariate Shift}
+    \begin{columns}
+        \begin{column}{0.5\textwidth}
+            \centering
+            \begin{tikzpicture}
+                \fill[blue!20] (0,0) circle (2.5cm);
+                \fill[blue!60] (0,0) circle (1.25cm);
+
+                \node[circle, draw, minimum size=5cm] (outer) at (0,0) {};
+                \node[left]  at (-1.8, 0) {$X$};
+
+                \node[circle, draw, minimum size=2.5cm] (inner) at (0,0) {};
+                \node[left]  at (-0.3, 0) {$X^\prime$};
+            \end{tikzpicture}
+                
+        \end{column}
+        \begin{column}{0.5\textwidth}
+            In this setting the support of the covariates in our unlabelled data, $\text{supp}(\mathbb{P}_{X^\prime})$, is contained in the support of covariates in labelled data, $\text{supp}(\mathbb{P}_{X})$.
+        \end{column}
+    \end{columns}
+\end{frame}
+
+\begin{frame}{Covariate Shift Formulation}
+    \begin{enumerate}
+        \item \textbf{Reweight}: $w(x) = \frac{d \mathbb{P}_{X^\prime}(x)}{d \mathbb{P}_X(x)}$.
+        \item \textbf{Reframe} problem: 
+        \begin{equation*}\theta^\star = \argmin_{\theta \in \mathbb{R}^p} \mathbb{E}_{\mathbb{P}_{X^\prime, Y^\prime}}(L_\theta(X_i^\prime, Y_i^\prime)) = \argmin_{\theta \in \mathbb{R}^p} \mathbb{E}_{\mathbb{P}_{X, Y}}(L_\theta^w(X_i, Y_i))
+        \end{equation*}.
+        \item \textbf{Measure of Fit and Rectifier Sets}:
+        \begin{align*}
+            \bar{m}_\theta &= \mathbb{E}_{\mathbb{P}_{X, Y}}(\nabla L_\theta^w (X_i^\prime, \hat{Y}_i^\prime))\\
+            \bar{\Delta}_\theta^w &= \mathbb{E}_{\mathbb{P}_{X, Y}}(\nabla L_\theta^w(X_i, Y_i) - \nabla L_\theta^w(X_i, \hat{Y}_i))
+        \end{align*}.
+        \item \textbf{Individual Confidence Sets}:
+        \begin{equation*}
+            \mathbb{P}(\bar{\Delta}_\theta^w \in \mathcal{R}_\theta(\delta)) \geq 1 - \delta, \qquad \mathbb{P}(\bar{m}_\theta \in \mathcal{T}_\theta(\alpha - \delta)) \geq 1 - (\alpha - \delta)
+        \end{equation*}.
+        \item \textbf{Confidence Interval}: $\mathcal{C}_\alpha^{PP} = \{ \theta \; : \; 0 \in \mathcal{R}_\theta(\delta) + \mathcal{T}_\theta(\alpha - \delta)\}$.
+    \end{enumerate}
+
+\end{frame}
+
+\begin{frame}{Covariate Shift Issues}
+    \begin{columns}
+        \begin{column}{0.4\textwidth}
+            \centering
+            Ideal Setting:
+            \begin{tikzpicture}
+                \fill[blue!20] (0,0) circle (2cm);
+                \fill[blue!60] (0,0) circle (1cm);
+
+                \node[circle, draw, minimum size=4cm] (outer) at (0,0) {};
+                \node[left]  at (-1.5, 0) {$X$};
+
+                \node[circle, draw, minimum size=2cm] (inner) at (0,0) {};
+                \node[left]  at (0, 0) {$X^\prime$};
+            \end{tikzpicture}
+                
+        \end{column}
+        \begin{column}{0.6\textwidth}
+            \centering
+            \begin{tikzpicture}
+                \node at (0, 5) {Reality:};
+
+                \fill[blue!20] (0,3) circle (1.25cm);
+                \fill[blue!60] (0,3) circle (0.625cm);
+
+                \node[circle, draw, minimum size=2.5cm] (outer) at (0,3) {};
+                \node[left]  at (-0.75, 3) {$X^\prime$};
+
+                \node[circle, draw, minimum size=1.25cm] (inner) at (0,3) {};
+                \node at (0, 3) {$X$};
+
+                \fill[blue!20] (-1, 0) circle (1cm);
+                \node[circle, draw, minimum size=2cm] (cleft) at (-1,0) {};
+                \node at (-1, 0) {$X$};
+
+                \fill[blue!60] (1, 0) circle (1cm);
+                \node[circle, draw, minimum size=2cm] (cright) at (1,0) {};
+                \node at (1, 0) {$X^\prime$};
+
+                \node[anchor=east] at (-2.5, 3)  {1.};
+                \node[anchor=east] at (-2.5, 0)  {2.};
+                \node[anchor=east] at (-2.5, -2) {3.};
+                \node[anchor=west] at (-2.4, -2) {how to get weights};
+            \end{tikzpicture}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+\begin{frame}{Label Shift}
+    \begin{columns}
+        \begin{column}{0.6\textwidth}
+            \begin{tikzpicture}
+                \foreach \i/\h in {
+                    0/2.0, 1/2.0, 2/2.0, 3/2.0, 4/2.0, 5/2.0, 6/2.0, 7/2.0
+                }{
+                    \fill[blue!40] (\i*0.7, 3.5) rectangle (\i*0.7+0.6, 3.5+\h);
+                    \draw         (\i*0.7, 3.5) rectangle (\i*0.7+0.6, 3.5+\h);
+                }
+                \node[left] at (0, 4.5) {$\mathbb{P}_Y$};
+
+                \foreach \i/\h in {
+                    0/0.3, 1/0.7, 2/1.3, 3/2.0, 4/2.0, 5/1.3, 6/0.7, 7/0.3
+                }{
+                    \fill[red!40] (\i*0.7, 0) rectangle (\i*0.7+0.6, \h);
+                    \draw         (\i*0.7, 0) rectangle (\i*0.7+0.6, \h);
+                }
+                \node[left] at (0, 1.0) {$\mathbb{P}_{Y^\prime}$};
+                \draw[thick] (-0.1, 3.5) -- (5.5, 3.5);
+                \draw[thick] (-0.1, 0)   -- (5.5, 0);
+
+            \end{tikzpicture}
+        \end{column}
+        \begin{column}{0.4\textwidth}
+            In this setting, we assume the response is discrete. The labels in the unlabelled data (which are unobserved), $\mathbb{P}_{Y^\prime}$, and the labelled data, $\mathbb{P}_Y$, follow different distributions.
+        \end{column}
+    \end{columns}
+\end{frame}
+
+\begin{frame}{Label Shift Formulation}
+    In this setting, we treat $\mathbb{P}_{Y^\prime}$, $\mathbb{P}_Y$, as probability mass vectors.
+    \begin{enumerate}
+        \item Target the \textbf{class inclusion probability} for some $k = 1,\dots,K$. \item Estimator is $\theta_k^\star = \mathbb{E}_{\mathbb{P}_{Y^\prime}}(\nu_k(Y))$ where $\theta = \nu_k(y) = \mathbf{1}_{y = k}$.
+        \item Estimate \textbf{confusion matrix} $\widehat{\mathcal{K}}_{j,l} = \frac{1}{n(l)} \sum_{i = 1}^n \mathbf{1}_{\hat{Y}_i = j, Y_i = l}, \quad \text{ where  } n(l) = \sum_{i = 1}^n \mathbf{1}_{Y_i = l}.$
+        \item Obtain the \textbf{predicted labels} on unlabelled set, $\widehat{\mathbb{P}}_{\hat{Y}^\prime} = \widehat{\mathcal{K}}\widehat{\mathbb{P}}_{Y^\prime}$.
+        \item Get confidence interval centred on $\mathbb{E}_{\widehat{\mathbb{P}}_{Y^\prime}}(\nu_k(Y)) = \nu^T\widehat{\mathbb{P}}_{\hat{Y}^\prime}$ as
+        {\footnotesize
+        \begin{align*}
+            \mathcal{C}_\alpha^{PP} &= \left\{ \mathbb{E}_{\widehat{\mathbb{P}}_{Y^\prime}}(\nu_k(Y)) \pm \left(\max_{l,k \in \{1,\dots,K\}} \max_{p \in C_{l,k}} |\widehat{\mathcal{K}}_{l,k} - p| + \sqrt{\frac{1}{2N} \log \frac{2}{\alpha - \delta}} \right) \right\} \\
+            C_{l,k} &= \left\{  p \; : \; \widehat{\mathcal{K}}_{l,k} n(k) \in \left[ F^{-1}_{\text{Binom}(n(k), p)}\left(\frac{\delta}{2K^2}\right), F^{-1}_{\text{Binom}(n(k), p)}\left(1 - \frac{\delta}{2K^2}\right)  \right]  \right\}.
+        \end{align*} }
+    \end{enumerate}
+\end{frame}
+
+\begin{frame}{Label Shift Issues}
+    \begin{enumerate}
+    \item Difficulty identifying label shift.
+    \item Small class counts $n(k)$ cause wider intervals. \begin{tikzpicture}
+            \foreach \i/\h in {
+                0/0.02,1/0.10,2/0.35,3/0.88,4/1.35,5/1.50,6/1.35,7/0.88,8/0.35,9/0.10,10/0.02
+            }{
+                \fill[blue!50] (\i*0.27, 0) rectangle (\i*0.27+0.25, \h);
+                \draw[blue!70] (\i*0.27, 0) rectangle (\i*0.27+0.25, \h);
+            }
+            \draw[thick] (-0.1, 0) -- (3.1, 0);
+            \node[below] at (1.5, -0.15) {\small $n(k) = 10$};
+
+            \foreach \i/\h in {
+                0/0.01,1/0.04,2/0.18,3/0.62,4/1.20,5/1.50,6/1.20,7/0.62,8/0.18,9/0.04,10/0.01
+            }{
+                \pgfmathsetmacro{\xpos}{\i*0.27 + 3.8}
+                \fill[red!50] (\xpos, 0) rectangle (\xpos+0.25, \h);
+                \draw[red!70] (\xpos, 0) rectangle (\xpos+0.25, \h);
+            }
+            \draw[thick] (3.7, 0) -- (7.0, 0);
+            \node[below] at (5.8, -0.15) {\small $n(k) = 1000$};
+        \end{tikzpicture}
+    \item This formulation requires discrete response variables. \begin{tikzpicture}
+            \foreach \i/\h in {
+                0/0.06,1/0.18,2/0.55,3/1.04,4/1.46,5/1.50,6/1.46,7/1.04,8/0.55,9/0.18,10/0.06
+            }{
+                \fill[blue!50] (\i*0.27, 0) rectangle (\i*0.27+0.25, \h);
+                \draw[blue!70] (\i*0.27, 0) rectangle (\i*0.27+0.25, \h);
+            }
+            \draw[thick] (-0.1, 0) -- (3.1, 0);
+
+            \fill[red!30] (3.8, 0) -- 
+                plot[domain=3.8:7.0, samples=100] 
+                (\x, {1.5*exp(-0.5*((\x-5.4)/0.6)^2)}) 
+                -- (7.0, 0) -- cycle;
+            \draw[red!70, thick]
+                plot[domain=3.8:7.0, samples=100]
+                (\x, {1.5*exp(-0.5*((\x-5.4)/0.6)^2)});
+
+            \draw[thick] (3.7, 0) -- (7.0, 0);
+        \end{tikzpicture}
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{PPI++}
+    Follow-up paper from Angelopoulos et al. Provides the following solutions:
+    \begin{enumerate}
+        \item A new CLT-style confidence interval. This removes the need to do a grid search for non-differentiable losses, improving computational efficiency.
+        \item A power-tuning method that defaults to standard inference if the predictions are inaccurate. This ensures the PPI intervals are never wider than standard confidence intervals.
+    \end{enumerate}
+    We use
+    \begin{align*}
+        \widehat{V} &= \frac{n}{N} \widehat{\Cov}_{N + n}(\lambda \nabla L_\theta(X_i, \hat{Y}_i)) + \widehat{\Cov}_n(\nabla  L_\theta(X_i, Y_i) - \lambda \nabla L_\theta(X_i, \hat{Y}_i)) \\
+        \widehat{H} &= \widehat{\mathbb{E}}(-\nabla^2 L_\theta(X_i, Y_i)) \\
+        \widehat{\Sigma} &= \widehat{H}^{-1}\widehat{V}\widehat{H}^{-1}
+    \end{align*}    
+
+\end{frame}
+
+\begin{frame}{Power Tuning}
+    We want to default to standard inference, when the predictions are poor.
+    {\small \begin{equation*} 
+      \hat{\theta}^{PP++} = \argmin_{\theta \in \mathbb{R}^p} \left[ \frac{1}{n} \sum_{i = 1}^n L_\theta(X_i, Y_i) +  \frac{\lambda}{N} \sum_{i = 1}^N  L_\theta(X_i^\prime, \hat{Y}_i^\prime) - \frac{\lambda}{n} \sum_{i = 1}^n L_\theta(X_i, \hat{Y}_i)\right].
+    \end{equation*}  }
+    \begin{enumerate}
+        \item $\lambda = 1 \implies$ standard PPI.
+        \item $\lambda = 0 \implies$ standard inferece
+    \end{enumerate}
+
+    {\scriptsize \begin{equation*}
+        \hat{\lambda} = \frac{\text{Trace}(\widehat{H}_{\hat{\theta}}^{-1} (\widehat{\Cov}_n(\nabla L_{\hat{\theta}}(X_i, Y_i), \nabla L_{\hat{\theta}}(X_i, \hat{Y}_i)) + \widehat{\Cov}_n(\nabla L_{\hat{\theta}}(X_i, \hat{Y}_i), \nabla L_{\hat{\theta}}(X_i, Y_i))) \widehat{H}_{\hat{\theta}}^{-1})}{2(1 + \frac{n}{N})\text{Trace}(\widehat{H}_{\hat{\theta}}^{-1} \widehat{\Cov}_{N + n}(\nabla L_{\hat{\theta}}(X_i, \hat{Y}_i))\widehat{H}_{\hat{\theta}}^{-1})}.
+    \end{equation*}}
+\end{frame}
+
+\begin{frame}{PPI++ Method}
+    \begin{enumerate}
+      \item Compute the point estimate $\hat{\theta}^{PP}$ from original PPI method
+      \item Tune the weight parameter $\lambda$.
+      \item Derive the PPI++ estimate $\hat{\theta}^{PP++}$ by solving {\footnotesize \begin{equation*} 
+        \hat{\theta}^{PP++} = \argmin_{\theta \in \mathbb{R}^p} \left[ \frac{1}{n} \sum_{i = 1}^n L_\theta(X_i, Y_i) +  \frac{\lambda}{N} \sum_{i = 1}^N  L_\theta(X_i^\prime, \hat{Y}_i^\prime) - \frac{\lambda}{n} \sum_{i = 1}^n L_\theta(X_i, \hat{Y}_i)\right]
+        \end{equation*} }
+        with $\lambda = \hat{\lambda}$.
+      \item Compute the estimate of variance $\widehat{\Sigma}$ using $\hat{\theta}^{PP++}$.
+      \item Return the confidence interval for each individual parameter $\theta_j$, $j = 1,\dots,p$ as \begin{equation*}
+        \mathcal{C}_\alpha^{PP++} = \left( \hat{\theta}_j^{PP++} \pm z_{1 - \frac{\alpha}{2p}}\sqrt{\frac{\widehat{\Sigma}_{jj}}{n}}\right).
+      \end{equation*}
+    \end{enumerate}
+\end{frame}
+
+\begin{frame}{Simulations}
+    We consider the following problems:
+    \begin{enumerate}
+        \item Estimating the mean price of an apartment (in \$1,000s) based on number of bathrooms and bedrooms, square footage, location through longitude and latitude, state, and pet-friendliness.
+        \item Estimating field goal percentage (proportion of shots made) for NBA players in 2017 based on quarter, time left on game clock and shot clock, number of dribbles, distance from closest defender, distance from net, and location (home or away).
+    \end{enumerate}
+\end{frame}
+
+\begin{frame}{Model Fit}
+    \centering
+    \includegraphics[scale=0.4]{losswidth.pdf}
+\end{frame}
+
+\begin{frame}{Labelled Data Size}
+    \centering
+    \includegraphics[scale=0.4]{nwidth.pdf}
+\end{frame}
+
+\begin{frame}{Summary}
+    \begin{enumerate}
+        \item PPI leverages large unlabelled datasets to improve power of inference.
+        \item PPI++ improves upon inefficiencies of PPI, computational and theoretical.
+        \item Formulations for distributional shifts?
+        \item Simple idea but how realistic?
+        \item Sampling problem.
+    \end{enumerate}
+
+\end{frame}
+
+\begin{frame}
+    \centering
+    Thanks for all your help and guidance during this QP! I really appreciate it.
+
+    Questions?
+\end{frame}
+
+\begin{frame}{References}
+    {\scriptsize
+    \begin{thebibliography}{9}
+
+        \bibitem{Angelopoulos2023}
+        Angelopoulos, A.~N., Bates, S., Fannjiang, C., Jordan, M.~I., and Zrnic, T.
+        \newblock Prediction-powered inference.
+        \newblock \textit{Science}, 382:669--674, 2023.
+
+        \bibitem{Angelopoulos2024}
+        Angelopoulos, A.~N., Duchi, J.~C., and Zrnic, T.
+        \newblock PPI++: Efficient prediction-powered inference.
+        \newblock \textit{arXiv preprint arXiv:2311.01453}, 2024.
+
+        \bibitem{Bullock2020}
+        Bullock, E.~L., Woodcock, C.~E., Souza~Jr., C., and Olofsson, P.
+        \newblock Satellite-based estimates reveal widespread forest degradation in the Amazon.
+        \newblock \textit{Global Change Biology}, 26(5):2956--2969, 2020.
+
+        \bibitem{Takeuchi2006}
+        Takeuchi, I., Le, Q.~V., Sears, T.~D., and Smola, A.~J.
+        \newblock Nonparametric quantile estimation.
+        \newblock \textit{Journal of Machine Learning Research}, 7:1231--1264, 2006.
+
+        \bibitem{Massart1990}
+        Massart, P.
+        \newblock The tight constant in the Dvoretzky--Kiefer--Wolfowitz inequality.
+        \newblock \textit{Annals of Probability}, 18(3):1269--1283, 1990.
+
+        \bibitem{White1980}
+        White, H.
+        \newblock A heteroskedasticity-consistent covariance matrix estimator and a direct test for heteroskedasticity.
+        \newblock \textit{Econometrica}, 48(4):817--838, 1980.
+
+    \end{thebibliography}
+    }
+\end{frame}
+
+
+
+
+\end{document}

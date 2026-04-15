@@ -1,0 +1,2 @@
+{"rule":"THE_SUPERLATIVE","sentence":"^\\QEstimating of field goal percentage (average number of made shots) based on quarter, time left on game clock and shot clock, number of dribbles, distance from closest defender, and location (home or away)\\E$"}
+{"rule":"THE_SUPERLATIVE","sentence":"^\\QEstimating of field goal percentage (average number of made shots) based on quarter, time left on game clock and shot clock, number of dribbles, distance from closest defender, distance from net, and location (home or away)\\E$"}
